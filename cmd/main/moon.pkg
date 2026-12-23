@@ -1,0 +1,5 @@
+import {
+  "krisl999/moon_caption_guard" @lib,
+}
+
+pkgtype(kind: "executable")
