@@ -8,7 +8,7 @@
 重叠、闪现、单行过长、阅读速度过快等问题。MoonCaptionGuard 把这些检查做成
 可复用的库和可运行示例，后续可接入 CLI 与 CI 流水线，在字幕发布前自动拦截。
 
-## 当前能力（v0.1.0）
+## 当前能力（v0.2.0）
 
 - 解析 SRT 与 WebVTT（自动识别 `WEBVTT` 头，支持 cue 标识、cue settings、
   `NOTE` / `STYLE` / `REGION` 块）；格式错误按块报告，不中断整体解析。
@@ -21,6 +21,11 @@
   中英文均按字符计。
 - 修复原语：整体平移时间轴（钳制到 0 起点并保持时长）、SRT ⇄ WebVTT
   互转、重新编号。
+- 自动修复 `auto_fix` / `auto_fix_with_report`：按开始时间排序、钳制负
+  开始、把时长补到最小值（修复非正时长与闪现）、重叠或间隔不足时把
+  后一条整体后移并保持其时长（不截断前一条，推移可级联）、重新编号；
+  带 report 的版本返回逐条变更说明。修复后不再有重叠、间隔过小、
+  非正时长、时长过短与顺序错误诊断。
 - Markdown 质检报告：汇总 cue 数、解析问题、error/warning 数与逐条诊断
   （稳定机器可读 `code` + 人类可读说明），适合贴进 CI 日志或 issue。
 
@@ -38,12 +43,15 @@ moon run cmd/main  # 运行演示：解析示例字幕、质检并打印报告
 let outcome = @moon_caption_guard.parse_subtitles(srt_text)
 let diagnostics = @moon_caption_guard.validate(outcome.cues)
 println(@moon_caption_guard.markdown_report(outcome, diagnostics))
+let fixed = @moon_caption_guard.auto_fix_with_report(outcome.cues)
+println(@moon_caption_guard.to_srt(fixed.cues))
 ```
 
 ## 路线图
 
 - [ ] ASS/SSA 解析（Dialogue 行、样式剥离）与导出
-- [ ] 自动修复：重叠消解、最小间隔吸附、过长行按标点拆行、过快 cue 延时
+- [x] 自动修复：重叠消解、最小间隔、非正时长、排序与重新编号
+- [ ] 自动修复进阶：过长行按标点拆行、过快 cue 延时
 - [ ] 中文阅读速度与断行规则预设（短视频 / 课程 / 影视三档）
 - [ ] CLI：读取文件、输出 JSON/SARIF 诊断、非零退出码供 CI 使用
 - [ ] 双语字幕对齐检查（同一时间轴两份字幕的 cue 对应与缺失检测）
