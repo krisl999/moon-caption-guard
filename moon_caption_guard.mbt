@@ -1,0 +1,601 @@
+// MoonCaptionGuard: subtitle parsing, quality checks and safe repair
+// primitives for SRT / WebVTT, implemented in pure MoonBit.
+//
+// The library is deliberately I/O-free: callers pass subtitle text in and
+// receive cues, diagnostics or rendered text back. That keeps the same code
+// usable from a CLI, a Wasm page, or another MoonBit package.
+
+///|
+/// One subtitle cue. Times are milliseconds from the start of the media.
+#derive(Eq, Debug)
+pub(all) struct Cue {
+  index : Int32
+  start_ms : Int32
+  end_ms : Int32
+  text : String
+}
+
+///|
+/// Severity of a quality diagnostic.
+#derive(Eq, Debug)
+pub(all) enum Severity {
+  Error
+  Warning
+}
+
+///|
+/// A single quality problem found in a cue. `code` is stable and machine
+/// readable; `message` is meant for humans.
+#derive(Eq, Debug)
+pub(all) struct Diagnostic {
+  cue_index : Int32
+  severity : Severity
+  code : String
+  message : String
+}
+
+///|
+/// Result of parsing a subtitle document. Malformed blocks are reported in
+/// `issues` instead of aborting the whole parse, so a QC tool can still show
+/// everything that did parse.
+#derive(Eq, Debug)
+pub(all) struct ParseOutcome {
+  cues : Array[Cue]
+  issues : Array[String]
+}
+
+///|
+/// Tunable quality thresholds. Use `QcOptions::default()` and override the
+/// fields that a particular platform or language needs.
+#derive(Eq, Debug)
+pub(all) struct QcOptions {
+  min_duration_ms : Int32
+  max_duration_ms : Int32
+  min_gap_ms : Int32
+  max_chars_per_second : Int32
+  max_line_chars : Int32
+  max_lines : Int32
+}
+
+///|
+/// Defaults aimed at general web video: at least 0.8s on screen, at most 7s,
+/// a small gap between cues, 20 visible chars/sec, 42 chars per line and at
+/// most two lines per cue.
+pub fn QcOptions::default() -> QcOptions {
+  {
+    min_duration_ms: 800,
+    max_duration_ms: 7000,
+    min_gap_ms: 80,
+    max_chars_per_second: 20,
+    max_line_chars: 42,
+    max_lines: 2,
+  }
+}
+
+///|
+fn is_space(c : Char) -> Bool {
+  c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+///|
+fn trim_text(s : String) -> String {
+  let chars = s.to_array()
+  let mut lo = 0
+  let mut hi = chars.length()
+  while lo < hi && is_space(chars[lo]) {
+    lo += 1
+  }
+  while hi > lo && is_space(chars[hi - 1]) {
+    hi -= 1
+  }
+  if lo >= hi {
+    ""
+  } else {
+    s[lo:hi].to_owned()
+  }
+}
+
+///|
+fn split_lines(s : String) -> Array[String] {
+  let out : Array[String] = []
+  let mut current = StringBuilder()
+  for c in s.to_array() {
+    if c == '\n' {
+      out.push(trim_text(current.to_string()))
+      current = StringBuilder()
+    } else if c != '\r' {
+      current.write_char(c)
+    }
+  }
+  out.push(trim_text(current.to_string()))
+  out
+}
+
+///|
+fn parse_uint(s : String) -> Int32? {
+  let text = trim_text(s)
+  if text.length() == 0 {
+    return None
+  }
+  let mut value = 0
+  for c in text.to_array() {
+    if !c.is_ascii_digit() {
+      return None
+    }
+    value = value * 10 + (c.to_int() - '0'.to_int())
+  }
+  Some(value)
+}
+
+///|
+/// Parse an SRT/WebVTT timestamp such as `00:01:02,500`, `00:01:02.500` or
+/// `01:02.500` into milliseconds. Returns `None` for malformed input.
+pub fn parse_timestamp(s : String) -> Int32? {
+  let text = trim_text(s)
+  // Split off the fractional part (comma for SRT, dot for WebVTT).
+  let chars = text.to_array()
+  let mut sep = -1
+  for i in 0..<chars.length() {
+    if chars[i] == ',' || chars[i] == '.' {
+      sep = i
+    }
+  }
+  if sep < 0 {
+    return None
+  }
+  let frac_text = text[sep + 1:].to_owned()
+  let frac = match parse_uint(frac_text) {
+    Some(v) => v
+    None => return None
+  }
+  // Normalise the fraction to milliseconds: "5" -> 500, "50" -> 500.
+  let mut millis = frac
+  let mut digits = frac_text.length()
+  while digits < 3 {
+    millis *= 10
+    digits += 1
+  }
+  while digits > 3 {
+    millis /= 10
+    digits -= 1
+  }
+  let clock = text[0:sep].to_owned()
+  let parts = clock.split(":").to_array().map(StringView::to_owned)
+  if parts.length() == 3 {
+    let h = match parse_uint(parts[0]) {
+      Some(v) => v
+      None => return None
+    }
+    let m = match parse_uint(parts[1]) {
+      Some(v) => v
+      None => return None
+    }
+    let sec = match parse_uint(parts[2]) {
+      Some(v) => v
+      None => return None
+    }
+    if m >= 60 || sec >= 60 {
+      return None
+    }
+    Some(((h * 60 + m) * 60 + sec) * 1000 + millis)
+  } else if parts.length() == 2 {
+    let m = match parse_uint(parts[0]) {
+      Some(v) => v
+      None => return None
+    }
+    let sec = match parse_uint(parts[1]) {
+      Some(v) => v
+      None => return None
+    }
+    if sec >= 60 {
+      return None
+    }
+    Some((m * 60 + sec) * 1000 + millis)
+  } else {
+    None
+  }
+}
+
+///|
+fn pad(value : Int32, width : Int32) -> String {
+  let mut text = value.to_string()
+  while text.length() < width {
+    text = "0" + text
+  }
+  text
+}
+
+///|
+/// Format milliseconds as `HH:MM:SS,mmm` (SRT) or `HH:MM:SS.mmm` (WebVTT).
+pub fn format_timestamp(ms : Int32, vtt~ : Bool = false) -> String {
+  let clamped = if ms < 0 { 0 } else { ms }
+  let millis = clamped % 1000
+  let total_seconds = clamped / 1000
+  let seconds = total_seconds % 60
+  let minutes = total_seconds / 60 % 60
+  let hours = total_seconds / 3600
+  let separator = if vtt { "." } else { "," }
+  pad(hours, 2) +
+  ":" +
+  pad(minutes, 2) +
+  ":" +
+  pad(seconds, 2) +
+  separator +
+  pad(millis, 3)
+}
+
+///|
+fn find_arrow(line : String) -> Int32 {
+  // Locate "-->" without depending on substring search helpers.
+  let chars = line.to_array()
+  let mut i = 0
+  while i + 2 < chars.length() {
+    if chars[i] == '-' && chars[i + 1] == '-' && chars[i + 2] == '>' {
+      return i
+    }
+    i += 1
+  }
+  -1
+}
+
+///|
+fn parse_timing_line(line : String) -> (Int32, Int32)? {
+  let arrow = find_arrow(line)
+  if arrow < 0 {
+    return None
+  }
+  let start_text = line[0:arrow].to_owned()
+  let rest = trim_text(line[arrow + 3:].to_owned())
+  // WebVTT cue settings may follow the end time; keep only the first token.
+  let mut end_text = rest
+  let rest_chars = rest.to_array()
+  for i in 0..<rest_chars.length() {
+    if is_space(rest_chars[i]) {
+      end_text = rest[0:i].to_owned()
+      break
+    }
+  }
+  match (parse_timestamp(start_text), parse_timestamp(end_text)) {
+    (Some(start_ms), Some(end_ms)) => Some((start_ms, end_ms))
+    _ => None
+  }
+}
+
+///|
+fn join_lines(lines : Array[String]) -> String {
+  let out = StringBuilder()
+  for i in 0..<lines.length() {
+    if i > 0 {
+      out.write_char('\n')
+    }
+    out.write_string(lines[i])
+  }
+  out.to_string()
+}
+
+///|
+/// Parse SRT or WebVTT text. The format is detected from the `WEBVTT`
+/// header; cue numbers/identifiers are optional in both cases.
+pub fn parse_subtitles(source : String) -> ParseOutcome {
+  let lines = split_lines(source)
+  let cues : Array[Cue] = []
+  let issues : Array[String] = []
+  let mut i = 0
+  // Skip a UTF-8 BOM rendered as a character plus the WEBVTT header block.
+  while i < lines.length() &&
+        (lines[i].length() == 0 || lines[i].has_prefix("WEBVTT")) {
+    i += 1
+  }
+  let mut block_no = 0
+  while i < lines.length() {
+    // Skip blank separators and WebVTT NOTE/STYLE/REGION blocks.
+    if lines[i].length() == 0 {
+      i += 1
+      continue
+    }
+    if lines[i].has_prefix("NOTE") ||
+      lines[i] == "STYLE" ||
+      lines[i] == "REGION" {
+      while i < lines.length() && lines[i].length() > 0 {
+        i += 1
+      }
+      continue
+    }
+    block_no += 1
+    // A block is: [identifier line] timing line, then text lines.
+    let mut timing_at = i
+    if find_arrow(lines[i]) < 0 {
+      timing_at = i + 1
+    }
+    if timing_at >= lines.length() || find_arrow(lines[timing_at]) < 0 {
+      issues.push("block \{block_no}: missing timing line")
+      while i < lines.length() && lines[i].length() > 0 {
+        i += 1
+      }
+      continue
+    }
+    let timing = parse_timing_line(lines[timing_at])
+    i = timing_at + 1
+    let text_lines : Array[String] = []
+    while i < lines.length() && lines[i].length() > 0 {
+      text_lines.push(lines[i])
+      i += 1
+    }
+    match timing {
+      Some((start_ms, end_ms)) =>
+        cues.push({
+          index: cues.length() + 1,
+          start_ms,
+          end_ms,
+          text: join_lines(text_lines),
+        })
+      None => issues.push("block \{block_no}: invalid timestamp")
+    }
+  }
+  { cues, issues, }
+}
+
+///|
+/// Remove simple markup (`<i>...</i>`, `<font ...>`, ASS `{\pos(...)}`) so
+/// length and reading-speed checks measure what a viewer actually reads.
+pub fn visible_text(text : String) -> String {
+  let out = StringBuilder()
+  let mut depth_angle = 0
+  let mut depth_brace = 0
+  for c in text.to_array() {
+    if c == '<' {
+      depth_angle += 1
+    } else if c == '>' && depth_angle > 0 {
+      depth_angle -= 1
+    } else if c == '{' {
+      depth_brace += 1
+    } else if c == '}' && depth_brace > 0 {
+      depth_brace -= 1
+    } else if depth_angle == 0 && depth_brace == 0 {
+      out.write_char(c)
+    }
+  }
+  out.to_string()
+}
+
+///|
+/// Count visible characters, ignoring whitespace and markup.
+pub fn visible_char_count(text : String) -> Int32 {
+  let mut count = 0
+  for c in visible_text(text).to_array() {
+    if !is_space(c) {
+      count += 1
+    }
+  }
+  count
+}
+
+///|
+fn diagnostic(
+  cue_index : Int32,
+  severity : Severity,
+  code : String,
+  message : String,
+) -> Diagnostic {
+  { cue_index, severity, code, message, }
+}
+
+///|
+/// Run quality checks over parsed cues. Diagnostics are returned in cue
+/// order; an empty array means the subtitles passed every rule.
+pub fn validate(
+  cues : Array[Cue],
+  options~ : QcOptions = QcOptions::default(),
+) -> Array[Diagnostic] {
+  let out : Array[Diagnostic] = []
+  for i in 0..<cues.length() {
+    let cue = cues[i]
+    let duration = cue.end_ms - cue.start_ms
+    if duration <= 0 {
+      out.push(
+        diagnostic(
+          cue.index,
+          Error,
+          "non_positive_duration",
+          "cue ends at or before it starts",
+        ),
+      )
+    } else {
+      if duration < options.min_duration_ms {
+        out.push(
+          diagnostic(
+            cue.index,
+            Warning,
+            "duration_too_short",
+            "on screen for \{duration}ms, below \{options.min_duration_ms}ms",
+          ),
+        )
+      }
+      if duration > options.max_duration_ms {
+        out.push(
+          diagnostic(
+            cue.index,
+            Warning,
+            "duration_too_long",
+            "on screen for \{duration}ms, above \{options.max_duration_ms}ms",
+          ),
+        )
+      }
+      let chars = visible_char_count(cue.text)
+      // chars/sec without floating point: chars * 1000 / duration_ms.
+      let cps_x10 = chars * 10000 / duration
+      if cps_x10 > options.max_chars_per_second * 10 {
+        out.push(
+          diagnostic(
+            cue.index,
+            Warning,
+            "reading_speed_too_fast",
+            "\{chars} visible chars in \{duration}ms exceeds \{options.max_chars_per_second} chars/sec",
+          ),
+        )
+      }
+    }
+    if trim_text(cue.text).length() == 0 {
+      out.push(diagnostic(cue.index, Error, "empty_text", "cue has no text"))
+    }
+    let text_lines = split_lines(cue.text)
+    if text_lines.length() > options.max_lines {
+      out.push(
+        diagnostic(
+          cue.index,
+          Warning,
+          "too_many_lines",
+          "\{text_lines.length()} lines, above \{options.max_lines}",
+        ),
+      )
+    }
+    for line in text_lines {
+      let line_chars = visible_char_count(line)
+      if line_chars > options.max_line_chars {
+        out.push(
+          diagnostic(
+            cue.index,
+            Warning,
+            "line_too_long",
+            "line has \{line_chars} visible chars, above \{options.max_line_chars}",
+          ),
+        )
+      }
+    }
+    if i + 1 < cues.length() {
+      let next = cues[i + 1]
+      if next.start_ms < cue.end_ms {
+        out.push(
+          diagnostic(
+            cue.index,
+            Error,
+            "overlap",
+            "overlaps cue \{next.index} by \{cue.end_ms - next.start_ms}ms",
+          ),
+        )
+      } else if next.start_ms - cue.end_ms < options.min_gap_ms {
+        out.push(
+          diagnostic(
+            cue.index,
+            Warning,
+            "gap_too_small",
+            "gap to cue \{next.index} is \{next.start_ms - cue.end_ms}ms, below \{options.min_gap_ms}ms",
+          ),
+        )
+      }
+      if next.start_ms < cue.start_ms {
+        out.push(
+          diagnostic(
+            cue.index,
+            Error,
+            "out_of_order",
+            "cue \{next.index} starts before this cue",
+          ),
+        )
+      }
+    }
+  }
+  out
+}
+
+///|
+/// Shift every cue by `delta_ms` (negative shifts earlier). Cues are clamped
+/// to start at 0 and keep their original duration.
+pub fn shift(cues : Array[Cue], delta_ms : Int32) -> Array[Cue] {
+  let out : Array[Cue] = []
+  for cue in cues {
+    let duration = cue.end_ms - cue.start_ms
+    let mut start = cue.start_ms + delta_ms
+    if start < 0 {
+      start = 0
+    }
+    out.push({
+      index: cue.index,
+      start_ms: start,
+      end_ms: start + duration,
+      text: cue.text,
+    })
+  }
+  out
+}
+
+///|
+/// Render cues as SRT with fresh sequential numbering.
+pub fn to_srt(cues : Array[Cue]) -> String {
+  let out = StringBuilder()
+  for i in 0..<cues.length() {
+    let cue = cues[i]
+    out.write_string("\{i + 1}\n")
+    out.write_string(
+      format_timestamp(cue.start_ms) +
+      " --> " +
+      format_timestamp(cue.end_ms) +
+      "\n",
+    )
+    out.write_string(cue.text + "\n\n")
+  }
+  out.to_string()
+}
+
+///|
+/// Render cues as WebVTT.
+pub fn to_vtt(cues : Array[Cue]) -> String {
+  let out = StringBuilder()
+  out.write_string("WEBVTT\n\n")
+  for cue in cues {
+    out.write_string(
+      format_timestamp(cue.start_ms, vtt=true) +
+      " --> " +
+      format_timestamp(cue.end_ms, vtt=true) +
+      "\n",
+    )
+    out.write_string(cue.text + "\n\n")
+  }
+  out.to_string()
+}
+
+///|
+/// Render a compact Markdown QC report suitable for CI logs or an issue.
+pub fn markdown_report(
+  outcome : ParseOutcome,
+  diagnostics : Array[Diagnostic],
+) -> String {
+  let mut errors = 0
+  let mut warnings = 0
+  for d in diagnostics {
+    match d.severity {
+      Error => errors += 1
+      Warning => warnings += 1
+    }
+  }
+  let out = StringBuilder()
+  out.write_string("# Subtitle QC report\n\n")
+  out.write_string("- cues parsed: \{outcome.cues.length()}\n")
+  out.write_string("- parse issues: \{outcome.issues.length()}\n")
+  out.write_string("- errors: \{errors}\n")
+  out.write_string("- warnings: \{warnings}\n\n")
+  if outcome.issues.length() > 0 {
+    out.write_string("## Parse issues\n\n")
+    for issue in outcome.issues {
+      out.write_string("- \{issue}\n")
+    }
+    out.write_string("\n")
+  }
+  if diagnostics.length() > 0 {
+    out.write_string("## Diagnostics\n\n")
+    out.write_string("| cue | severity | code | message |\n")
+    out.write_string("| ---: | --- | --- | --- |\n")
+    for d in diagnostics {
+      let severity = match d.severity {
+        Error => "error"
+        Warning => "warning"
+      }
+      out.write_string(
+        "| \{d.cue_index} | \{severity} | \{d.code} | \{d.message} |\n",
+      )
+    }
+  } else if outcome.issues.length() == 0 {
+    out.write_string("All cues passed the configured checks.\n")
+  }
+  out.to_string()
+}
