@@ -90,3 +90,107 @@ test "markdown report summarises findings" {
   assert_true(report.contains("# Subtitle QC report"))
   assert_true(report.contains("duration_too_short"))
 }
+
+///|
+test "auto_fix shifts overlapping cue later and keeps its duration" {
+  let outcome = @moon_caption_guard.parse_subtitles(
+    "1\n00:00:01,000 --> 00:00:03,000\nFirst\n\n" +
+    "2\n00:00:02,500 --> 00:00:04,500\nOverlaps by 500ms\n",
+  )
+  let fixed = @moon_caption_guard.auto_fix(outcome.cues)
+  // Later cue moves to previous end (3000) + default min gap (80).
+  assert_eq(fixed[1].start_ms, 3080)
+  assert_eq(fixed[1].end_ms, 5080)
+  assert_eq(fixed[0].start_ms, 1000)
+  assert_eq(fixed[0].end_ms, 3000)
+}
+
+///|
+test "auto_fix enforces minimum gap and cascades" {
+  let outcome = @moon_caption_guard.parse_subtitles(
+    "1\n00:00:01,000 --> 00:00:02,000\nFirst\n\n" +
+    "2\n00:00:02,020 --> 00:00:03,020\nGap only 20ms\n\n" +
+    "3\n00:00:03,050 --> 00:00:04,050\nKnocked on by the shift\n",
+  )
+  let fixed = @moon_caption_guard.auto_fix(outcome.cues)
+  assert_eq(fixed[1].start_ms, 2080)
+  assert_eq(fixed[2].start_ms, 3160)
+  for i in 0..<(fixed.length() - 1) {
+    assert_true(fixed[i + 1].start_ms - fixed[i].end_ms >= 80)
+  }
+}
+
+///|
+test "auto_fix repairs non-positive and too-short durations" {
+  let outcome = @moon_caption_guard.parse_subtitles(
+    "1\n00:00:02,000 --> 00:00:01,000\nBackwards\n\n" +
+    "2\n00:00:05,000 --> 00:00:05,100\nFlash\n",
+  )
+  let fixed = @moon_caption_guard.auto_fix(outcome.cues)
+  // Default minimum duration is 800ms.
+  assert_eq(fixed[0].end_ms - fixed[0].start_ms, 800)
+  assert_eq(fixed[1].end_ms - fixed[1].start_ms, 800)
+}
+
+///|
+test "auto_fix sorts by start time and renumbers" {
+  let cues : Array[@moon_caption_guard.Cue] = [
+    { index: 7, start_ms: 5000, end_ms: 7000, text: "Later", },
+    { index: 3, start_ms: 1000, end_ms: 3000, text: "Earlier", },
+    { index: 9, start_ms: -500, end_ms: 500, text: "Negative start", },
+  ]
+  let fixed = @moon_caption_guard.auto_fix(cues)
+  assert_eq(fixed.length(), 3)
+  assert_eq(fixed[0].text, "Negative start")
+  assert_eq(fixed[0].start_ms, 0)
+  assert_eq(fixed[1].text, "Earlier")
+  assert_eq(fixed[2].text, "Later")
+  assert_eq(fixed[0].index, 1)
+  assert_eq(fixed[1].index, 2)
+  assert_eq(fixed[2].index, 3)
+}
+
+///|
+test "auto_fix leaves clean subtitles unchanged and reports changes" {
+  let outcome = @moon_caption_guard.parse_subtitles(
+    "1\n00:00:01,000 --> 00:00:03,000\nHello world\n\n" +
+    "2\n00:00:03,500 --> 00:00:05,500\nSecond cue\n",
+  )
+  let clean = @moon_caption_guard.auto_fix_with_report(outcome.cues)
+  assert_eq(clean.changes.length(), 0)
+  assert_eq(clean.cues[1].start_ms, 3500)
+  let messy = @moon_caption_guard.auto_fix_with_report(
+    @moon_caption_guard.parse_subtitles(
+      "1\n00:00:01,000 --> 00:00:03,000\nFirst\n\n" +
+      "2\n00:00:02,000 --> 00:00:02,000\nOverlapping and empty duration\n",
+    ).cues,
+  )
+  assert_true(messy.changes.length() >= 2)
+  // After fixing, no timing diagnostics remain.
+  let codes = @moon_caption_guard.validate(messy.cues).map(d => d.code)
+  assert_true(!codes.contains("overlap"))
+  assert_true(!codes.contains("gap_too_small"))
+  assert_true(!codes.contains("non_positive_duration"))
+  assert_true(!codes.contains("duration_too_short"))
+  assert_true(!codes.contains("out_of_order"))
+}
+
+///|
+test "auto_fix honours custom options and empty input" {
+  let options = {
+    ..@moon_caption_guard.QcOptions::default(),
+    min_gap_ms: 200,
+    min_duration_ms: 1000,
+  }
+  let fixed = @moon_caption_guard.auto_fix(
+    [
+      { index: 1, start_ms: 0, end_ms: 500, text: "Short", },
+      { index: 2, start_ms: 600, end_ms: 1600, text: "Next", },
+    ],
+    options~,
+  )
+  assert_eq(fixed[0].end_ms, 1000)
+  assert_eq(fixed[1].start_ms, 1200)
+  let empty : Array[@moon_caption_guard.Cue] = []
+  assert_eq(@moon_caption_guard.auto_fix(empty).length(), 0)
+}
