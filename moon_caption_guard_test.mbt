@@ -194,3 +194,93 @@ test "auto_fix honours custom options and empty input" {
   let empty : Array[@moon_caption_guard.Cue] = []
   assert_eq(@moon_caption_guard.auto_fix(empty).length(), 0)
 }
+
+///|
+test "parse ASS events with tags, commas and comments" {
+  let outcome = @moon_caption_guard.parse_ass(
+    "[Script Info]\nTitle: Demo\n\n" +
+    "[V4+ Styles]\nFormat: Name, Fontname, Fontsize\n" +
+    "Style: Default,Arial,20\n\n" +
+    "[Events]\n" +
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n" +
+    "Dialogue: 0,0:00:01.50,0:00:03.25,Default,,0,0,0,,{\\pos(10,20)}Hello, world\\Nsecond line\n" +
+    "Comment: 0,0:00:03.50,0:00:04.00,Default,,0,0,0,,not a cue\n" +
+    "Dialogue: 0,0:00:04.00,0:00:06.00,Default,,0,0,0,,{\\b1}Bold{\\b0} and\\hspaced\n",
+  )
+  assert_eq(outcome.issues.length(), 0)
+  assert_eq(outcome.cues.length(), 2)
+  assert_eq(outcome.cues[0].start_ms, 1500)
+  assert_eq(outcome.cues[0].end_ms, 3250)
+  // Commas inside Text survive; override tags are stripped; \N breaks lines.
+  assert_eq(outcome.cues[0].text, "Hello, world\nsecond line")
+  assert_eq(outcome.cues[1].text, "Bold and spaced")
+  assert_eq(
+    @moon_caption_guard.parse_ass_timestamp("1:02:03.04"),
+    Some(3723040),
+  )
+  assert_eq(@moon_caption_guard.parse_ass_timestamp("soon"), None)
+}
+
+///|
+test "parse ASS honours custom Format order via auto-detection" {
+  // Text is not the last field here; its commas must still be preserved.
+  let outcome = @moon_caption_guard.parse_subtitles(
+    "[Script Info]\nTitle: Reordered\n\n[Events]\n" +
+    "Format: Start, End, Text, Style\n" +
+    "Dialogue: 0:00:00.00,0:00:02.00,Wait, what, really,Default\n",
+  )
+  assert_eq(outcome.issues.length(), 0)
+  assert_eq(outcome.cues.length(), 1)
+  assert_eq(outcome.cues[0].text, "Wait, what, really")
+  assert_eq(outcome.cues[0].end_ms, 2000)
+}
+
+///|
+test "parse ASS reports malformed dialogue lines" {
+  let outcome = @moon_caption_guard.parse_ass(
+    "[Events]\n" +
+    "Format: Layer, Start, End, Text\n" +
+    "Dialogue: 0,0:00:01.00,0:00:02.00,Good\n" +
+    "Dialogue: 0,not-a-time,0:00:03.00,Bad clock\n" +
+    "Dialogue: 0,0:00:04.00\n",
+  )
+  assert_eq(outcome.cues.length(), 1)
+  assert_eq(outcome.issues.length(), 2)
+  assert_true(outcome.issues[0].contains("invalid Start/End"))
+  assert_true(outcome.issues[1].contains("too few fields"))
+  // A Format without the required fields is reported once, cues skipped.
+  let broken = @moon_caption_guard.parse_ass(
+    "[Events]\nFormat: Layer, Style\nDialogue: 0,Default\n",
+  )
+  assert_eq(broken.cues.length(), 0)
+  assert_eq(broken.issues.length(), 1)
+  // No events at all.
+  let empty = @moon_caption_guard.parse_ass("[Script Info]\nTitle: x\n")
+  assert_eq(empty.cues.length(), 0)
+  assert_eq(empty.issues.length(), 1)
+}
+
+///|
+test "chinese preset tightens reading speed and line length" {
+  let preset = @moon_caption_guard.QcOptions::chinese_preset()
+  assert_eq(preset.max_chars_per_second, 10)
+  assert_eq(preset.max_line_chars, 18)
+  assert_eq(preset.min_duration_ms, 1000)
+  // 22 Chinese chars in 2s = 11 chars/sec: fine for the default preset,
+  // too fast and too long a line for Chinese reading habits.
+  let cues : Array[@moon_caption_guard.Cue] = [
+    {
+      index: 1,
+      start_ms: 0,
+      end_ms: 2000,
+      text: "这是一个用来测试中文阅读速度预设的字幕句子啊",
+    },
+  ]
+  let default_codes = @moon_caption_guard.validate(cues).map(d => d.code)
+  assert_true(!default_codes.contains("reading_speed_too_fast"))
+  let preset_codes = @moon_caption_guard.validate(cues, options=preset).map(d => {
+    d.code
+  })
+  assert_true(preset_codes.contains("reading_speed_too_fast"))
+  assert_true(preset_codes.contains("line_too_long"))
+}
