@@ -14,6 +14,10 @@ pub fn format_timestamp(Int32, vtt? : Bool) -> String
 
 pub fn markdown_report(ParseOutcome, Array[Diagnostic]) -> String
 
+pub fn parse_ass(String) -> ParseOutcome
+
+pub fn parse_ass_timestamp(String) -> Int32?
+
 pub fn parse_subtitles(String) -> ParseOutcome
 
 pub fn parse_timestamp(String) -> Int32?
@@ -70,6 +74,7 @@ pub(all) struct QcOptions {
   max_line_chars : Int32
   max_lines : Int32
 }
+pub fn QcOptions::chinese_preset() -> Self
 pub fn QcOptions::default() -> Self
 
 #derive(Eq, @debug.Debug)
