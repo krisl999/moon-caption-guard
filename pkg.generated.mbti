@@ -1,0 +1,73 @@
+// Generated file, DON'T EDIT IT
+package "krisl999/moon_caption_guard"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn format_timestamp(Int32, vtt? : Bool) -> String
+
+pub fn markdown_report(ParseOutcome, Array[Diagnostic]) -> String
+
+pub fn parse_subtitles(String) -> ParseOutcome
+
+pub fn parse_timestamp(String) -> Int32?
+
+pub fn shift(Array[Cue], Int32) -> Array[Cue]
+
+pub fn to_srt(Array[Cue]) -> String
+
+pub fn to_vtt(Array[Cue]) -> String
+
+pub fn validate(Array[Cue], options? : QcOptions) -> Array[Diagnostic]
+
+pub fn visible_char_count(String) -> Int32
+
+pub fn visible_text(String) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Cue {
+  index : Int32
+  start_ms : Int32
+  end_ms : Int32
+  text : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Diagnostic {
+  cue_index : Int32
+  severity : Severity
+  code : String
+  message : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ParseOutcome {
+  cues : Array[Cue]
+  issues : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct QcOptions {
+  min_duration_ms : Int32
+  max_duration_ms : Int32
+  min_gap_ms : Int32
+  max_chars_per_second : Int32
+  max_line_chars : Int32
+  max_lines : Int32
+}
+pub fn QcOptions::default() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Severity {
+  Error
+  Warning
+}
+
+// Type aliases
+
+// Traits
