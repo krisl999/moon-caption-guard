@@ -1,6 +1,6 @@
 # MoonCaptionGuard
 
-纯 MoonBit 实现的字幕质检与修复基础库：解析 SRT / WebVTT，检查时间轴与
+纯 MoonBit 实现的字幕质检与修复基础库：解析 SRT / WebVTT / ASS，检查时间轴与
 阅读速度问题，输出可读的质检报告，并提供安全的修复原语（整体平移、格式
 互转、重新编号）。
 
@@ -8,11 +8,16 @@
 重叠、闪现、单行过长、阅读速度过快等问题。MoonCaptionGuard 把这些检查做成
 可复用的库和可运行示例，后续可接入 CLI 与 CI 流水线，在字幕发布前自动拦截。
 
-## 当前能力（v0.2.0）
+## 当前能力（v0.3.0）
 
 - 解析 SRT 与 WebVTT（自动识别 `WEBVTT` 头，支持 cue 标识、cue settings、
   `NOTE` / `STYLE` / `REGION` 块）；格式错误按块报告，不中断整体解析。
-- 时间戳解析与格式化：`HH:MM:SS,mmm`、`HH:MM:SS.mmm`、`MM:SS.mmm`。
+- 解析 ASS/SSA：`parse_subtitles` 自动识别 `[Events]` 段并转交
+  `parse_ass`；按 `Format:` 字段顺序取 Start/End/Text（自定义顺序亦可，
+  Text 中的逗号保留），跳过 `Comment:` 行，剥离 `{\...}` 覆盖标签，
+  `\N` 转为换行；格式错误按行号报告。
+- 时间戳解析与格式化：`HH:MM:SS,mmm`、`HH:MM:SS.mmm`、`MM:SS.mmm`，
+  以及 ASS 的 `H:MM:SS.cc`（百分之一秒）。
 - 质检规则（阈值可配置，见 `QcOptions`）：
   - 非正时长、空文本、时间重叠、顺序错误（error）
   - 时长过短 / 过长、间隔过小、阅读速度过快（可见字符/秒）、
@@ -26,6 +31,9 @@
   后一条整体后移并保持其时长（不截断前一条，推移可级联）、重新编号；
   带 report 的版本返回逐条变更说明。修复后不再有重叠、间隔过小、
   非正时长、时长过短与顺序错误诊断。
+- 中文阅读速度预设 `QcOptions::chinese_preset()`：按汉字信息密度设定
+  10 字/秒、单行 18 字、最短显示 1 秒、最小间隔 100ms（参考流媒体
+  中文 timed-text 常用范围），影视可收紧到 9 字/秒。
 - Markdown 质检报告：汇总 cue 数、解析问题、error/warning 数与逐条诊断
   （稳定机器可读 `code` + 人类可读说明），适合贴进 CI 日志或 issue。
 
@@ -49,10 +57,12 @@ println(@moon_caption_guard.to_srt(fixed.cues))
 
 ## 路线图
 
-- [ ] ASS/SSA 解析（Dialogue 行、样式剥离）与导出
+- [x] ASS/SSA 解析（Dialogue 行、样式剥离）
+- [ ] ASS/SSA 导出
 - [x] 自动修复：重叠消解、最小间隔、非正时长、排序与重新编号
 - [ ] 自动修复进阶：过长行按标点拆行、过快 cue 延时
-- [ ] 中文阅读速度与断行规则预设（短视频 / 课程 / 影视三档）
+- [x] 中文阅读速度预设 `chinese_preset`
+- [ ] 中文断行规则与短视频 / 课程 / 影视三档预设
 - [ ] CLI：读取文件、输出 JSON/SARIF 诊断、非零退出码供 CI 使用
 - [ ] 双语字幕对齐检查（同一时间轴两份字幕的 cue 对应与缺失检测）
 - [ ] 发布到 mooncakes.io 并补齐 API 文档
