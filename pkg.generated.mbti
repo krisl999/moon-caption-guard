@@ -6,6 +6,10 @@ import {
 }
 
 // Values
+pub fn auto_fix(Array[Cue], options? : QcOptions) -> Array[Cue]
+
+pub fn auto_fix_with_report(Array[Cue], options? : QcOptions) -> FixOutcome
+
 pub fn format_timestamp(Int32, vtt? : Bool) -> String
 
 pub fn markdown_report(ParseOutcome, Array[Diagnostic]) -> String
@@ -43,6 +47,12 @@ pub(all) struct Diagnostic {
   severity : Severity
   code : String
   message : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FixOutcome {
+  cues : Array[Cue]
+  changes : Array[String]
 }
 
 #derive(Eq, @debug.Debug)
