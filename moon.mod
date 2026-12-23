@@ -11,7 +11,7 @@
 
 name = "krisl999/moon_caption_guard"
 
-version = "0.2.0"
+version = "0.3.0"
 
 readme = "README.mbt.md"
 
@@ -19,8 +19,8 @@ repository = "https://github.com/krisl999/moon-caption-guard"
 
 license = "Apache-2.0"
 
-keywords = [ "subtitle", "srt", "webvtt", "caption", "qc", "video" ]
+keywords = [ "subtitle", "srt", "webvtt", "ass", "caption", "qc", "video" ]
 
 preferred_target = "wasm"
 
-description = "Subtitle parsing, quality checks and repair primitives for SRT/WebVTT in pure MoonBit"
+description = "Subtitle parsing, quality checks and repair primitives for SRT/WebVTT/ASS in pure MoonBit"
