@@ -1,0 +1,54 @@
+# MoonCaptionGuard
+
+纯 MoonBit 实现的字幕质检与修复基础库：解析 SRT / WebVTT，检查时间轴与
+阅读速度问题，输出可读的质检报告，并提供安全的修复原语（整体平移、格式
+互转、重新编号）。
+
+面向场景：AI 生成视频、短视频剪辑、课程与会议录像在发布前，字幕经常出现
+重叠、闪现、单行过长、阅读速度过快等问题。MoonCaptionGuard 把这些检查做成
+可复用的库和可运行示例，后续可接入 CLI 与 CI 流水线，在字幕发布前自动拦截。
+
+## 当前能力（v0.1.0）
+
+- 解析 SRT 与 WebVTT（自动识别 `WEBVTT` 头，支持 cue 标识、cue settings、
+  `NOTE` / `STYLE` / `REGION` 块）；格式错误按块报告，不中断整体解析。
+- 时间戳解析与格式化：`HH:MM:SS,mmm`、`HH:MM:SS.mmm`、`MM:SS.mmm`。
+- 质检规则（阈值可配置，见 `QcOptions`）：
+  - 非正时长、空文本、时间重叠、顺序错误（error）
+  - 时长过短 / 过长、间隔过小、阅读速度过快（可见字符/秒）、
+    行数过多、单行过长（warning）
+- 可见文本统计：忽略 `<i>` 等简单标记与 ASS `{\...}` 覆盖标签后计数，
+  中英文均按字符计。
+- 修复原语：整体平移时间轴（钳制到 0 起点并保持时长）、SRT ⇄ WebVTT
+  互转、重新编号。
+- Markdown 质检报告：汇总 cue 数、解析问题、error/warning 数与逐条诊断
+  （稳定机器可读 `code` + 人类可读说明），适合贴进 CI 日志或 issue。
+
+库本身不做文件 I/O：调用方传入字幕文本，拿回 cue、诊断或渲染结果，
+同一份代码可用于 CLI、Wasm 页面或其他 MoonBit 包。
+
+## 快速开始
+
+```bash
+moon test        # 运行测试
+moon run cmd/main  # 运行演示：解析示例字幕、质检并打印报告
+```
+
+```moonbit nocheck
+let outcome = @moon_caption_guard.parse_subtitles(srt_text)
+let diagnostics = @moon_caption_guard.validate(outcome.cues)
+println(@moon_caption_guard.markdown_report(outcome, diagnostics))
+```
+
+## 路线图
+
+- [ ] ASS/SSA 解析（Dialogue 行、样式剥离）与导出
+- [ ] 自动修复：重叠消解、最小间隔吸附、过长行按标点拆行、过快 cue 延时
+- [ ] 中文阅读速度与断行规则预设（短视频 / 课程 / 影视三档）
+- [ ] CLI：读取文件、输出 JSON/SARIF 诊断、非零退出码供 CI 使用
+- [ ] 双语字幕对齐检查（同一时间轴两份字幕的 cue 对应与缺失检测）
+- [ ] 发布到 mooncakes.io 并补齐 API 文档
+
+## 许可证
+
+Apache-2.0
