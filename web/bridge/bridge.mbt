@@ -14,8 +14,11 @@
 //     "min_duration_ms,max_duration_ms,min_gap_ms,max_cps,max_line_chars,max_lines"
 //   flagsCsv: comma list drawn from "wrap,extend,strip,empty"
 //   returns a JSON string: format, parse issues, cues, diagnostics,
-//   stats, Markdown/JSON/SARIF reports, plain format conversions, and
-//   the repaired cue list with its change log and re-validation.
+//   stats, Markdown/JSON/SARIF reports, plain format conversions, the
+//   repaired cue list with its change log and re-validation, and a
+//   `spec` object with the structured spec layer (ASS styles/events/
+//   override tags, WebVTT identifiers/settings/voices/inline
+//   timestamps, SRT numbering/coordinates) from spec.mbt.
 // align(primaryText, secondaryText) returns alignment JSON.
 // presets() returns every QcOptions preset's thresholds as JSON, so the
 // page never hard-codes numbers that could drift from the library.
@@ -266,6 +269,155 @@ fn presets_json() -> String {
 }
 
 ///|
+fn bool_json(value : Bool) -> String {
+  if value {
+    "true"
+  } else {
+    "false"
+  }
+}
+
+///|
+fn opt_int_json(value : Int32?) -> String {
+  match value {
+    Some(v) => v.to_string()
+    None => "null"
+  }
+}
+
+///|
+fn join_parts(parts : Array[String]) -> String {
+  let out = StringBuilder()
+  for i in 0..<parts.length() {
+    if i > 0 {
+      out.write_char(',')
+    }
+    out.write_string(parts[i])
+  }
+  out.to_string()
+}
+
+///|
+fn ass_spec_json(text : String) -> String {
+  let doc = @lib.parse_ass_document(text)
+  let styles : Array[String] = []
+  for style in doc.styles {
+    styles.push(
+      "{\"name\":\{q(style.name)},\"fontName\":\{q(style.font_name)}," +
+      "\"fontSizeX100\":\{style.font_size_x100}," +
+      "\"primaryColour\":\{q(style.primary_colour)}," +
+      "\"secondaryColour\":\{q(style.secondary_colour)}," +
+      "\"outlineColour\":\{q(style.outline_colour)}," +
+      "\"backColour\":\{q(style.back_colour)}," +
+      "\"bold\":\{bool_json(style.bold)},\"italic\":\{bool_json(style.italic)}," +
+      "\"underline\":\{bool_json(style.underline)}," +
+      "\"strikeOut\":\{bool_json(style.strike_out)}," +
+      "\"scaleX\":\{style.scale_x},\"scaleY\":\{style.scale_y}," +
+      "\"borderStyle\":\{style.border_style}," +
+      "\"outlineX100\":\{style.outline_x100}," +
+      "\"shadowX100\":\{style.shadow_x100}," +
+      "\"alignment\":\{style.alignment},\"marginL\":\{style.margin_l}," +
+      "\"marginR\":\{style.margin_r},\"marginV\":\{style.margin_v}," +
+      "\"line\":\{q(@lib.format_ass_style(style))}}",
+    )
+  }
+  let events : Array[String] = []
+  for event in doc.events {
+    let raws : Array[String] = []
+    for tag in event.overrides {
+      raws.push(tag.raw)
+    }
+    events.push(
+      "{\"index\":\{event.index},\"layer\":\{event.layer}," +
+      "\"startLabel\":\{q(@lib.format_timestamp(event.start_ms))}," +
+      "\"endLabel\":\{q(@lib.format_timestamp(event.end_ms))}," +
+      "\"style\":\{q(event.style)},\"name\":\{q(event.name)}," +
+      "\"effect\":\{q(event.effect)},\"comment\":\{bool_json(event.is_comment)}," +
+      "\"marginL\":\{event.margin_l},\"marginR\":\{event.margin_r}," +
+      "\"marginV\":\{event.margin_v}," +
+      "\"overrides\":\{str_array(raws)},\"text\":\{q(event.text)}," +
+      "\"rawText\":\{q(event.raw_text)}}",
+    )
+  }
+  "{\"kind\":\"ass\",\"title\":\{q(doc.title)}," +
+  "\"playResX\":\{doc.play_res_x},\"playResY\":\{doc.play_res_y}," +
+  "\"styles\":[\{join_parts(styles)}],\"events\":[\{join_parts(events)}]," +
+  "\"issues\":\{str_array(doc.issues)}}"
+}
+
+///|
+fn vtt_spec_json(text : String) -> String {
+  let doc = @lib.parse_vtt_document(text)
+  let cues : Array[String] = []
+  for cue in doc.cues {
+    let s = cue.settings
+    let voices : Array[String] = []
+    for voice in cue.voices {
+      voices.push(
+        "{\"voice\":\{q(voice.voice)},\"classes\":\{str_array(voice.classes)}," +
+        "\"text\":\{q(voice.text)}}",
+      )
+    }
+    let labels : Array[String] = []
+    for ts in cue.timestamps {
+      labels.push(@lib.format_timestamp(ts, vtt=true))
+    }
+    cues.push(
+      "{\"index\":\{cue.index},\"identifier\":\{q(cue.identifier)}," +
+      "\"startLabel\":\{q(@lib.format_timestamp(cue.start_ms, vtt=true))}," +
+      "\"endLabel\":\{q(@lib.format_timestamp(cue.end_ms, vtt=true))}," +
+      "\"settings\":\{q(@lib.format_vtt_cue_settings(s))}," +
+      "\"settingsFields\":{\"vertical\":\{q(s.vertical)}," +
+      "\"linePercentX100\":\{opt_int_json(s.line_percent_x100)}," +
+      "\"lineNumber\":\{opt_int_json(s.line_number)}," +
+      "\"lineAlign\":\{q(s.line_align)}," +
+      "\"positionPercentX100\":\{opt_int_json(s.position_percent_x100)}," +
+      "\"positionAlign\":\{q(s.position_align)}," +
+      "\"sizePercentX100\":\{opt_int_json(s.size_percent_x100)}," +
+      "\"align\":\{q(s.align)},\"region\":\{q(s.region)}}," +
+      "\"voices\":[\{join_parts(voices)}]," +
+      "\"timestampsMs\":\{int_array(cue.timestamps)}," +
+      "\"timestampLabels\":\{str_array(labels)},\"text\":\{q(cue.text)}}",
+    )
+  }
+  "{\"kind\":\"vtt\",\"header\":\{q(doc.header)}," +
+  "\"metadata\":\{str_array(doc.metadata)}," +
+  "\"cues\":[\{join_parts(cues)}],\"issues\":\{str_array(doc.issues)}}"
+}
+
+///|
+fn srt_spec_json(text : String) -> String {
+  let outcome = @lib.parse_srt_detailed(text)
+  let cues : Array[String] = []
+  for cue in outcome.cues {
+    let coords = match cue.coordinates {
+      Some(c) => @lib.format_srt_coordinates(c)
+      None => ""
+    }
+    cues.push(
+      "{\"index\":\{cue.index},\"sourceIndex\":\{cue.source_index}," +
+      "\"startLabel\":\{q(@lib.format_timestamp(cue.start_ms))}," +
+      "\"endLabel\":\{q(@lib.format_timestamp(cue.end_ms))}," +
+      "\"coordinates\":\{q(coords)},\"text\":\{q(cue.text)}}",
+    )
+  }
+  "{\"kind\":\"srt\",\"cues\":[\{join_parts(cues)}]," +
+  "\"issues\":\{str_array(outcome.issues)}}"
+}
+
+///|
+/// Structured spec details for the page's 规范详情 tab, dispatched on
+/// the same format detection the parser uses.
+fn spec_json(text : String) -> String {
+  match @lib.detect_format(text) {
+    "ass" => ass_spec_json(text)
+    "vtt" => vtt_spec_json(text)
+    "srt" => srt_spec_json(text)
+    _ => "{\"kind\":\"unknown\",\"issues\":[]}"
+  }
+}
+
+///|
 fn analyze(
   text : String,
   thresholds_csv : String,
@@ -340,6 +492,7 @@ fn analyze(
   let sarif = @lib.diagnostics_sarif(outcome, diags, uri="subtitles")
   out.write_string("\"sarif\":\{q(sarif)},")
   out.write_string("\"converted\":\{renders_json(outcome.cues)},")
+  out.write_string("\"spec\":\{spec_json(text)},")
   out.write_string("\"fixed\":{")
   out.write_string("\"cues\":\{cues_json(cues)},")
   out.write_string("\"diagnostics\":\{diags_json(fixed_diags)},")

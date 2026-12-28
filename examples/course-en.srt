@@ -1,0 +1,143 @@
+1
+00:00:01,000 --> 00:00:03,800
+Hello, welcome to the subtitle course
+
+2
+00:00:04,150 --> 00:00:06,950
+Today: reading speed and timing
+
+3
+00:00:07,300 --> 00:00:10,100
+A common myth: fuller subtitles are better
+
+4
+00:00:10,450 --> 00:00:13,250
+Viewers actually have very little time
+
+5
+00:00:13,600 --> 00:00:16,400
+Too short, and a cue just flashes past
+
+6
+00:00:16,750 --> 00:00:19,550
+Too long, and it blocks what follows
+
+7
+00:00:19,900 --> 00:00:22,700
+So duration must match the text length
+
+8
+00:00:23,050 --> 00:00:25,850
+Chinese reads well at 9-10 chars/sec
+
+9
+00:00:26,200 --> 00:00:29,000
+English can relax to 20 chars/sec
+
+10
+00:00:29,350 --> 00:00:32,150
+Lines should not be too long either
+
+11
+00:00:32,500 --> 00:00:35,300
+About 18 Chinese characters per line
+
+12
+00:00:35,650 --> 00:00:38,450
+Longer lines should wrap at punctuation
+
+13
+00:00:38,800 --> 00:00:41,600
+Try not to split a phrase when wrapping
+
+14
+00:00:41,950 --> 00:00:44,750
+Leave a small gap between cues too
+
+15
+00:00:45,100 --> 00:00:47,900
+Tiny gaps make cuts feel jumpy
+
+16
+00:00:48,250 --> 00:00:51,050
+Overlaps may hide one cue entirely
+
+17
+00:00:51,400 --> 00:00:54,200
+Auto captions often have three issues
+
+18
+00:00:54,550 --> 00:00:57,350
+First flashing, second overlapping
+
+19
+00:00:57,700 --> 00:01:00,500
+Third: a whole sentence on one line
+
+20
+00:01:00,850 --> 00:01:03,650
+A QC pass before release saves rework
+
+21
+00:01:04,000 --> 00:01:06,800
+The report points at each bad cue
+
+22
+00:01:07,150 --> 00:01:09,950
+Repair by shifting the later cue
+
+23
+00:01:10,300 --> 00:01:13,100
+Do not truncate the earlier cue
+
+24
+00:01:13,450 --> 00:01:16,250
+Shifts can cascade to following cues
+
+25
+00:01:16,600 --> 00:01:19,400
+Always re-check after repairing
+
+26
+00:01:19,750 --> 00:01:22,550
+Frame rates can make timing drift
+
+27
+00:01:22,900 --> 00:01:25,700
+Like 23.976 fps subs on 25 fps video
+
+28
+00:01:26,050 --> 00:01:28,850
+Fix drift by scaling all timestamps
+
+29
+00:01:29,200 --> 00:01:32,000
+Bilingual tracks must stay aligned
+
+30
+00:01:32,350 --> 00:01:35,150
+One extra cue shifts everything after
+
+31
+00:01:35,500 --> 00:01:38,300
+Alignment checks find missing cues
+
+32
+00:01:38,650 --> 00:01:41,450
+Confirm the target format before export
+
+33
+00:01:41,800 --> 00:01:44,600
+Web players usually want WebVTT
+
+34
+00:01:44,950 --> 00:01:47,750
+Editors usually prefer SRT
+
+35
+00:01:48,100 --> 00:01:50,900
+Use ASS when you need styling
+
+36
+00:01:51,250 --> 00:01:54,050
+Next time we repair a real file

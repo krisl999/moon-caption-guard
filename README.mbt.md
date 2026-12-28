@@ -8,7 +8,7 @@
 重叠、闪现、单行过长、阅读速度过快等问题。MoonCaptionGuard 把这些检查做成
 可复用的库和命令行工具，可接入 CI 流水线，在字幕发布前自动拦截。
 
-## 当前能力（v0.8.0）
+## 当前能力（v0.9.0）
 
 - 解析 SRT 与 WebVTT（自动识别 `WEBVTT` 头，支持 cue 标识、cue settings、
   `NOTE` / `STYLE` / `REGION` 块）；格式错误按块报告，不中断整体解析。
@@ -142,7 +142,9 @@ println(@moon_caption_guard.to_srt(fixed.cues))
 `clean.ass` / `clean.srt` / `clean.vtt`（干净样本）、`clean-en.srt`
 （与 `clean.ass` 对齐的英文轨，供 `--compare` 演示）、
 `long-line.srt`（拆行演示）、`markup.srt`（去标记演示）、
-`styled.ass`（样式/定位演示）、`settings.vtt`（cue settings 演示）。
+`styled.ass`（样式/定位演示）、`settings.vtt`（cue settings 演示）、
+`course-zh.srt` / `course-en.srt`（真实感课程字幕中英对齐长样本）。
+架构、规范覆盖矩阵与基准数字见 `docs/`。
 
 ## 项目结构
 
@@ -181,6 +183,8 @@ Windows 上运行 `moon check --deny-warn`、格式检查、`moon build` 与
 - [x] 规范深度层：ASS 样式/覆盖标签、VTT settings/voice、SRT 坐标
 - [x] 网页演示（MoonBit → JS，`web/index.html`）
 - [x] 属性/模糊测试（34 条，约 1 万随机案例/target）
+- [x] CLI `--inspect` 结构化规范详情、网页演示规范面板
+- [x] 可复现基准（`bench/`）与架构/规范覆盖文档（`docs/`）
 - [ ] 发布到 mooncakes.io（元数据与发布包已备好，待账号发布）
 
 ## 许可证

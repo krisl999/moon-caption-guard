@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0
+
+- CLI `--inspect`: structured spec detail per format (ASS styles and
+  event metadata with override tags, WebVTT header/settings/voices/
+  inline timestamps, SRT numbering/coordinates).
+- Web demo spec panel showing the same structured detail.
+- Reproducible benchmark (`bench/`, deterministic inputs, correctness
+  checks before timing) with recorded numbers in `docs/BENCHMARKS.md`;
+  `docs/ARCHITECTURE.md` and `docs/SPEC_COVERAGE.md`.
+- Realistic course subtitle pair `examples/course-zh.srt` /
+  `course-en.srt`.
+
 ## 0.8.0
 
 - Web demo (`web/`): real MoonBit compiled to JS calling this library

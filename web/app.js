@@ -72,6 +72,40 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,大家好，欢迎来到今天
 Dialogue: 0,0:00:03.50,0:00:06.00,Default,,0,0,0,,这一条时间轴是干净的
 `,
   },
+  styled: {
+    name: "styled.ass",
+    text: `[Script Info]
+Title: Styled demo
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,48,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,0,2,20,20,30,1
+Style: Title,Arial,72,&H0000FFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,3,1,8,20,20,40,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:03.50,Title,,0,0,0,,{\\pos(960,120)\\fad(200,200)}MoonCaptionGuard 演示
+Dialogue: 0,0:00:04.00,0:00:06.50,Default,Narrator,0,0,0,,{\\an2\\c&H00FF00&}带样式与定位的字幕，逗号保留
+`,
+  },
+  settings: {
+    name: "settings.vtt",
+    text: `WEBVTT - settings demo
+
+NOTE
+Cue settings, voice and timestamp tags demo.
+
+intro
+00:00:01.000 --> 00:00:03.500 align:center position:50% line:90% size:80%
+<v Narrator>欢迎使用 <b>MoonCaptionGuard</b></v>
+
+00:00:04.000 --> 00:00:06.500 align:start position:10%
+第二条 <00:00:05.000>带时间戳标签
+`,
+  },
   longline: {
     name: "long-line.srt",
     text: `1
@@ -254,6 +288,7 @@ function render(inputText) {
   renderTimeline(r);
   renderDiags(r);
   renderCues(r);
+  renderSpec(r);
   renderFix(r);
   $("convert-preview").textContent = r.converted[exportFormat.convert] || "（无内容）";
   $("report-preview").textContent = r.markdown;
@@ -370,6 +405,171 @@ function renderCues(r) {
       }).join("");
 }
 
+// ── 规范详情（库 spec 层：ASS 样式/覆盖标签、VTT settings/voice、SRT 坐标）──
+const ALIGN_LABELS = {
+  1: "左下", 2: "中下", 3: "右下", 4: "左中", 5: "正中",
+  6: "右中", 7: "左上", 8: "中上", 9: "右上",
+};
+const fmtX100 = (v) => String(v / 100);
+const fmtPct = (x100) => fmtX100(x100) + "%";
+
+// ASS 颜色 &HAABBGGRR（AA 为透明度，00=不透明）→ CSS 颜色，仅作色块展示
+function assColourCss(colour) {
+  const m = /^&H([0-9A-Fa-f]{6,8})&?$/.exec(String(colour).trim());
+  if (!m) return null;
+  const hex = m[1].padStart(8, "0");
+  const alpha = (255 - parseInt(hex.slice(0, 2), 16)) / 255;
+  const b = parseInt(hex.slice(2, 4), 16);
+  const g = parseInt(hex.slice(4, 6), 16);
+  const rr = parseInt(hex.slice(6, 8), 16);
+  return `rgba(${rr},${g},${b},${alpha.toFixed(2)})`;
+}
+function colourChip(label, colour) {
+  const css = assColourCss(colour);
+  return `<span class="colour-chip">${css ? `<i class="swatch" style="background:${css}"></i>` : ""}${esc(label)} <code>${esc(colour)}</code></span>`;
+}
+function specIssues(issues) {
+  return (issues || []).map((issue) => `
+    <div class="issue"><div class="diag-head">
+      <span class="sev sev-issue">解析</span><span class="diag-title">规范层解析问题</span></div>
+      <div class="diag-msg">${esc(issue)}</div></div>`).join("");
+}
+
+function renderSpecAss(spec) {
+  const meta = [
+    spec.title ? `标题：${esc(spec.title)}` : "",
+    spec.playResX || spec.playResY ? `播放分辨率 ${spec.playResX}×${spec.playResY}` : "",
+  ].filter(Boolean).join(" · ");
+  const styles = spec.styles.map((s) => {
+    const flags = [
+      s.bold && "粗体", s.italic && "斜体", s.underline && "下划线", s.strikeOut && "删除线",
+    ].filter(Boolean);
+    return `<article class="style-card">
+      <div class="cue-head">
+        <span class="cue-idx">${esc(s.name)}</span>
+        <span class="cue-time">${esc(s.fontName)} ${fmtX100(s.fontSizeX100)}pt</span>
+        <span class="cue-badges">
+          ${flags.map((f) => `<span class="mini-badge">${f}</span>`).join("")}
+          <span class="mini-badge">对齐 ${s.alignment}${ALIGN_LABELS[s.alignment] ? "（" + ALIGN_LABELS[s.alignment] + "）" : ""}</span>
+          <span class="mini-badge">边距 L${s.marginL} R${s.marginR} V${s.marginV}</span>
+          <span class="mini-badge">描边 ${fmtX100(s.outlineX100)} · 阴影 ${fmtX100(s.shadowX100)}</span>
+        </span>
+      </div>
+      <div class="spec-chips">
+        ${colourChip("主色", s.primaryColour)}${colourChip("次色", s.secondaryColour)}${colourChip("描边色", s.outlineColour)}${colourChip("背景色", s.backColour)}
+      </div>
+      <div class="spec-line">${esc(s.line)}</div>
+    </article>`;
+  }).join("");
+  const events = spec.events.map((e) => `<article class="cue-card ok">
+      <div class="cue-head">
+        <span class="cue-idx">#${e.index}</span>
+        <span class="cue-time">${esc(e.startLabel)} → ${esc(e.endLabel)}</span>
+        <span class="cue-badges">
+          <span class="mini-badge">样式 ${esc(e.style || "（无）")}</span>
+          ${e.name ? `<span class="mini-badge">说话人 ${esc(e.name)}</span>` : ""}
+          ${e.layer ? `<span class="mini-badge">层 ${e.layer}</span>` : ""}
+          ${e.effect ? `<span class="mini-badge">效果 ${esc(e.effect)}</span>` : ""}
+          ${e.comment ? `<span class="mini-badge">注释行</span>` : ""}
+        </span>
+      </div>
+      ${e.overrides.length ? `<div class="spec-chips">${e.overrides.map((t) =>
+        `<span class="override-chip">${esc(t)}</span>`).join("")}</div>` : ""}
+      <div class="cue-text">${esc(e.text)}</div>
+    </article>`).join("");
+  return `${meta ? `<p class="spec-meta">${meta}</p>` : ""}
+    <h3 class="subhead">样式表 <span class="meta">${spec.styles.length} 个样式 · 库的 <code>parse_ass_document</code></span></h3>
+    ${styles || `<div class="empty-note">没有样式行。</div>`}
+    <h3 class="subhead">事件与覆盖标签 <span class="meta">${spec.events.length} 条 · <code>{\\pos(…)\\fad(…)}</code> 等结构化拆解</span></h3>
+    ${events || `<div class="empty-note">没有事件行。</div>`}
+    ${specIssues(spec.issues)}`;
+}
+
+function settingsBadges(f) {
+  const badges = [];
+  if (f.align) badges.push(`对齐 ${f.align}`);
+  if (f.positionPercentX100 != null)
+    badges.push(`位置 ${fmtPct(f.positionPercentX100)}${f.positionAlign ? "（" + f.positionAlign + "）" : ""}`);
+  if (f.linePercentX100 != null)
+    badges.push(`行 ${fmtPct(f.linePercentX100)}${f.lineAlign ? "（" + f.lineAlign + "）" : ""}`);
+  if (f.lineNumber != null) badges.push(`行号 ${f.lineNumber}`);
+  if (f.sizePercentX100 != null) badges.push(`尺寸 ${fmtPct(f.sizePercentX100)}`);
+  if (f.vertical) badges.push(`竖排 ${f.vertical}`);
+  if (f.region) badges.push(`区域 ${f.region}`);
+  return badges;
+}
+
+function renderSpecVtt(spec) {
+  const meta = [
+    spec.header ? `文件头：${esc(spec.header)}` : "",
+    ...(spec.metadata || []).map((m) => esc(m)),
+  ].filter(Boolean).join(" · ");
+  const cues = spec.cues.map((cue) => {
+    const badges = settingsBadges(cue.settingsFields);
+    return `<article class="cue-card ok">
+      <div class="cue-head">
+        <span class="cue-idx">#${cue.index}</span>
+        ${cue.identifier ? `<span class="mini-badge">id: ${esc(cue.identifier)}</span>` : ""}
+        <span class="cue-time">${esc(cue.startLabel)} → ${esc(cue.endLabel)}</span>
+        <span class="cue-badges">${badges.map((b) =>
+          `<span class="mini-badge">${esc(b)}</span>`).join("")}</span>
+      </div>
+      ${cue.settings
+        ? `<div class="spec-chips">${cue.settings.split(" ").map((t) =>
+            `<span class="override-chip">${esc(t)}</span>`).join("")}</div>`
+        : `<div class="spec-meta">无 cue settings（播放器默认位置）</div>`}
+      ${cue.voices.map((v) => `<div class="spec-meta">说话人 <b>${esc(v.voice || "（未命名）")}</b>${v.classes.length ? ` · 类 ${esc(v.classes.join(", "))}` : ""}：${esc(v.text)}</div>`).join("")}
+      ${cue.timestampLabels.length ? `<div class="spec-meta">内嵌时间戳：${cue.timestampLabels.map(esc).join("、")}</div>` : ""}
+      <div class="cue-text">${esc(cue.text)}</div>
+    </article>`;
+  }).join("");
+  return `${meta ? `<p class="spec-meta">${meta}</p>` : ""}
+    <h3 class="subhead">Cue settings / 说话人 / 内嵌时间戳 <span class="meta">${spec.cues.length} 条 · 库的 <code>parse_vtt_document</code></span></h3>
+    ${cues || `<div class="empty-note">没有字幕条。</div>`}
+    ${specIssues(spec.issues)}`;
+}
+
+function renderSpecSrt(spec) {
+  const interesting = spec.cues.filter(
+    (c) => c.coordinates || c.sourceIndex !== c.index);
+  const positioned = spec.cues.filter((c) => c.coordinates).length;
+  const cards = interesting.map((c) => `<article class="cue-card ok">
+      <div class="cue-head">
+        <span class="cue-idx">#${c.index}</span>
+        <span class="cue-time">${esc(c.startLabel)} → ${esc(c.endLabel)}</span>
+        <span class="cue-badges">
+          ${c.sourceIndex === 0
+            ? `<span class="mini-badge">文件内无编号</span>`
+            : c.sourceIndex !== c.index
+              ? `<span class="mini-badge">文件内编号 #${c.sourceIndex}</span>` : ""}
+          ${c.coordinates ? `<span class="mini-badge">定位坐标</span>` : ""}
+        </span>
+      </div>
+      ${c.coordinates ? `<div class="spec-chips"><span class="override-chip">${esc(c.coordinates)}</span></div>` : ""}
+      <div class="cue-text">${esc(c.text)}</div>
+    </article>`).join("");
+  return `<h3 class="subhead">编号与定位坐标 <span class="meta">${spec.cues.length} 条 · ${positioned} 条带 <code>X1:/Y1:</code> 坐标 · 库的 <code>parse_srt_detailed</code></span></h3>
+    ${cards || `<div class="empty-note">编号整齐、没有定位坐标——SRT 规范层没有额外信息。带 <code>X1:100 X2:600 Y1:400 Y2:450</code> 坐标或跳号的文件会在这里列出。</div>`}
+    ${specIssues(spec.issues)}`;
+}
+
+function renderSpec(r) {
+  const spec = r.spec || { kind: "unknown" };
+  const count =
+    spec.kind === "ass" ? spec.styles.length
+    : spec.kind === "vtt" ? spec.cues.filter((c) =>
+        c.settings || c.voices.length || c.timestampLabels.length).length
+    : spec.kind === "srt" ? spec.cues.filter((c) =>
+        c.coordinates || c.sourceIndex !== c.index).length
+    : 0;
+  $("count-spec").textContent = count || "";
+  $("spec-body").innerHTML =
+    spec.kind === "ass" ? renderSpecAss(spec)
+    : spec.kind === "vtt" ? renderSpecVtt(spec)
+    : spec.kind === "srt" ? renderSpecSrt(spec)
+    : `<div class="empty-note">尚未识别出 SRT / WebVTT / ASS 结构。载入「ASS 样式」或「VTT 设置」示例看看规范层细节。</div>`;
+}
+
 function renderFix(r) {
   const before = r.errorCount + r.warningCount;
   const after = r.fixed.errorCount + r.fixed.warningCount;
@@ -413,7 +613,7 @@ function renderAlign() {
 function switchTab(name) {
   document.querySelectorAll(".tab").forEach((t) =>
     t.classList.toggle("tab-active", t.dataset.tab === name));
-  for (const page of ["diags", "cues", "fix", "convert", "report", "align"])
+  for (const page of ["diags", "cues", "spec", "fix", "convert", "report", "align"])
     $("page-" + page).hidden = page !== name;
 }
 function gotoCue(index) {

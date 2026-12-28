@@ -1,0 +1,7 @@
+import {
+  "krisl999/moon_caption_guard" @lib,
+  "moonbitlang/core/bench" @core_bench,
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")

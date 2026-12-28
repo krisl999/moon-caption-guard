@@ -2,7 +2,9 @@
 
 浏览器里直接可玩的成品演示：粘贴或拖入 SRT / WebVTT / ASS 字幕，选质检预设，
 看逐条诊断与时间轴，一键自动修复，SRT ⇄ WebVTT ⇄ ASS 互转并下载，
-另有 Markdown / JSON / SARIF 质检报告与双语对齐检查。
+另有 Markdown / JSON / SARIF 质检报告、双语对齐检查，以及「规范详情」页签：
+ASS 样式表与覆盖标签、WebVTT cue settings / 说话人 / 内嵌时间戳、
+SRT 编号与定位坐标（对应 CLI 的 `--inspect` / `--styles` / `--settings`）。
 
 ## 怎么打开
 
@@ -22,7 +24,7 @@ python3 -m http.server -d web 8000   # 然后打开 http://localhost:8000
 
 | 函数 | 作用 |
 |---|---|
-| `analyze(text, thresholdsCsv, shiftMs, scaleNum, scaleDen, flagsCsv)` | 解析 + 质检 + 修复管线 + 三格式导出 + Markdown/JSON/SARIF 报告，一次返回 JSON 字符串 |
+| `analyze(text, thresholdsCsv, shiftMs, scaleNum, scaleDen, flagsCsv)` | 解析 + 质检 + 修复管线 + 三格式导出 + Markdown/JSON/SARIF 报告 + `spec` 规范层详情（ASS 样式/事件/覆盖标签、VTT settings/voice、SRT 坐标），一次返回 JSON 字符串 |
 | `align(primaryText, secondaryText)` | 双语对齐检查（库的 `align_check`） |
 | `presets()` | 五档预设的阈值（直接来自库的 `QcOptions::preset`，页面不硬编码数字） |
 
@@ -53,7 +55,7 @@ MoonBit 的 `String` 在 js 目标下就是 JS 字符串，函数值可直接传
 #   cp _build/js/release/build/web/bridge/bridge.js web/moon-caption-guard.js
 ```
 
-产物约 180KB（release，含整个库），是普通经典脚本（IIFE），
+产物约 293KB（release，含整个库与规范层），是普通经典脚本（IIFE），
 `<script src>` 直接引入即可，不需要模块加载器或 Wasm 宿主。
 
 ## 验证记录
@@ -63,3 +65,8 @@ MoonBit 的 `String` 在 js 目标下就是 JS 字符串，函数值可直接传
   格式识别、诊断数、修复后复检、转义（引号/反斜杠/控制字符/emoji）均正确。
 - 无头 Chromium 打开页面：无 JS 错误；示例切换、预设切换、一键修复、
   格式转换、双语对齐、下载内容逐项自动检查通过（见提交说明）。
+- 「规范详情」页签（v0.8.0）：Node 中以 DOM 桩运行真实 `app.js` + 引擎，
+  对 `examples/styled.ass` / `examples/settings.vtt` / 带坐标 SRT 断言
+  样式卡、颜色色块（`&H0000FFFF` → 黄）、覆盖标签、settings 徽章、
+  说话人与内嵌时间戳均正确渲染，恶意样式名被转义不注入；
+  `examples/` 全部样本的 `analyze` 结果 `spec.kind` 与识别格式一致。

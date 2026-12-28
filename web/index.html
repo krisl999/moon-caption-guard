@@ -16,11 +16,11 @@
     <svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><path d="M68 12a42 42 0 1 0 20 66A34 34 0 0 1 68 12z" fill="currentColor"/><circle cx="76" cy="24" r="5" fill="currentColor" opacity=".65"/><circle cx="86" cy="42" r="3.4" fill="currentColor" opacity=".45"/></svg>
     <div>
       <h1>MoonCaptionGuard <span class="brand-sub">字幕质检工作室</span></h1>
-      <p>纯 MoonBit 库编译到 JS · 解析 / 质检 / 自动修复 / 三格式互转 · 全部在浏览器本地运行，文件不上传</p>
+      <p>纯 MoonBit 库编译到 JS · 解析 / 质检 / 自动修复 / 三格式互转 / 规范详情 · 全部在浏览器本地运行，文件不上传</p>
     </div>
   </div>
   <div class="badges">
-    <span class="badge badge-amber">v0.7.0</span>
+    <span class="badge badge-amber">v0.8.0</span>
     <span class="badge" id="engine-badge">引擎加载中…</span>
     <span class="badge badge-ok">离线可用</span>
   </div>
@@ -38,7 +38,9 @@
       <button data-example="messy" class="chip chip-active">问题样本（闪现+重叠）</button>
       <button data-example="clean" class="chip">干净 SRT</button>
       <button data-example="vtt" class="chip">WebVTT</button>
+      <button data-example="settings" class="chip">VTT 设置</button>
       <button data-example="ass" class="chip">ASS</button>
+      <button data-example="styled" class="chip">ASS 样式</button>
       <button data-example="longline" class="chip">长行拆行</button>
       <button data-example="markup" class="chip">标记清理</button>
     </div>
@@ -147,6 +149,7 @@
       <div class="tabs" role="tablist">
         <button role="tab" data-tab="diags" class="tab tab-active">诊断 <span class="tab-count" id="count-diags"></span></button>
         <button role="tab" data-tab="cues" class="tab">字幕条 <span class="tab-count" id="count-cues"></span></button>
+        <button role="tab" data-tab="spec" class="tab">规范详情 <span class="tab-count" id="count-spec"></span></button>
         <button role="tab" data-tab="fix" class="tab">修复结果 <span class="tab-count" id="count-fix"></span></button>
         <button role="tab" data-tab="convert" class="tab">格式转换</button>
         <button role="tab" data-tab="report" class="tab">质检报告</button>
@@ -164,6 +167,11 @@
       </div>
 
       <div class="tab-page" id="page-cues" hidden><div id="cue-list"></div></div>
+
+      <div class="tab-page" id="page-spec" hidden>
+        <p class="hint">普通字幕条模型之外、规范里还有的结构：ASS 样式表与 <code>{\pos(…)}</code> 覆盖标签、WebVTT 的 cue settings / 说话人 / 内嵌时间戳、SRT 编号与定位坐标（库的 <code>parse_ass_document</code> / <code>parse_vtt_document</code> / <code>parse_srt_detailed</code>）。命令行同款视图：<code>--inspect</code> / <code>--styles</code> / <code>--settings</code>，加 <code>--json</code> 出 JSON。</p>
+        <div id="spec-body"></div>
+      </div>
 
       <div class="tab-page" id="page-fix" hidden>
         <div id="fix-summary"></div>
