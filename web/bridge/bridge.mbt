@@ -341,6 +341,8 @@ fn ass_spec_json(text : String) -> String {
   }
   "{\"kind\":\"ass\",\"title\":\{q(doc.title)}," +
   "\"playResX\":\{doc.play_res_x},\"playResY\":\{doc.play_res_y}," +
+  "\"scriptInfo\":\{str_array(doc.script_info)}," +
+  "\"otherEvents\":\{str_array(doc.other_events)}," +
   "\"styles\":[\{join_parts(styles)}],\"events\":[\{join_parts(events)}]," +
   "\"issues\":\{str_array(doc.issues)}}"
 }
@@ -380,8 +382,19 @@ fn vtt_spec_json(text : String) -> String {
       "\"timestampLabels\":\{str_array(labels)},\"text\":\{q(cue.text)}}",
     )
   }
+  let regions : Array[String] = []
+  for region in doc.regions {
+    regions.push(
+      "{\"id\":\{q(region.id)}," +
+      "\"widthPercentX100\":\{opt_int_json(region.width_percent_x100)}," +
+      "\"lines\":\{opt_int_json(region.lines)},\"scroll\":\{q(region.scroll)}," +
+      "\"raw\":\{q(region.raw)}}",
+    )
+  }
   "{\"kind\":\"vtt\",\"header\":\{q(doc.header)}," +
   "\"metadata\":\{str_array(doc.metadata)}," +
+  "\"styles\":\{str_array(doc.styles)},\"regions\":[\{join_parts(regions)}]," +
+  "\"notes\":\{str_array(doc.notes)}," +
   "\"cues\":[\{join_parts(cues)}],\"issues\":\{str_array(doc.issues)}}"
 }
 
@@ -429,11 +442,20 @@ fn analyze(
   let options = options_from_csv(thresholds_csv)
   let outcome = @lib.parse_subtitles(text)
   let diags = @lib.validate(outcome.cues, options~)
-  // Repair pipeline, mirroring the CLI's documented order:
-  // auto_fix, then strip markup, drop empty cues, extend fast cues,
-  // wrap long lines. Shift/scale are applied last, to the result.
+  // Repair pipeline, mirroring the CLI's documented order: shift,
+  // scale, auto_fix, strip markup, drop empty cues, extend fast cues,
+  // wrap long lines.
   let changes : Array[String] = []
-  let fixed = @lib.auto_fix_with_report(outcome.cues, options~)
+  let mut input_cues = outcome.cues
+  if shift_ms != 0 {
+    input_cues = @lib.shift(input_cues, shift_ms)
+    changes.push("shifted all timestamps by \{shift_ms}ms")
+  }
+  if scale_num > 0 && scale_den > 0 && scale_num != scale_den {
+    input_cues = @lib.scale_timing(input_cues, scale_num, scale_den)
+    changes.push("scaled all timestamps by \{scale_num}/\{scale_den}")
+  }
+  let fixed = @lib.auto_fix_with_report(input_cues, options~)
   let mut cues = fixed.cues
   for change in fixed.changes {
     changes.push(change)
@@ -465,14 +487,6 @@ fn analyze(
     for change in step.changes {
       changes.push(change)
     }
-  }
-  if scale_num > 0 && scale_den > 0 && scale_num != scale_den {
-    cues = @lib.scale_timing(cues, scale_num, scale_den)
-    changes.push("scaled all timestamps by \{scale_num}/\{scale_den}")
-  }
-  if shift_ms != 0 {
-    cues = @lib.shift(cues, shift_ms)
-    changes.push("shifted all timestamps by \{shift_ms}ms")
   }
   let fixed_diags = @lib.validate(cues, options~)
   let out = StringBuilder()

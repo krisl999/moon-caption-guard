@@ -715,15 +715,21 @@ pub(all) struct AssEvent {
 
 ///|
 /// A whole ASS document: `[Script Info]` title and play resolution
-/// (0 when absent), the style table, every event, and parse issues in
-/// the same style as `ParseOutcome.issues`.
+/// (0 when absent), the remaining script-info lines verbatim
+/// (`WrapStyle: 0`, `YCbCr Matrix: TV.709`, comments, ...; `Title`,
+/// `PlayResX/Y` and `ScriptType` are not repeated there), the style
+/// table, every Dialogue/Comment event, other event rows verbatim
+/// (`Picture:`/`Sound:`/`Movie:`/`Command:` lines), and parse issues
+/// in the same style as `ParseOutcome.issues`.
 #derive(Eq, Debug)
 pub(all) struct AssDocument {
   title : String
   play_res_x : Int32
   play_res_y : Int32
+  script_info : Array[String]
   styles : Array[AssStyle]
   events : Array[AssEvent]
+  other_events : Array[String]
   issues : Array[String]
 }
 
@@ -828,8 +834,10 @@ pub fn parse_ass_document(source : String) -> AssDocument {
   let mut title = ""
   let mut play_res_x = 0
   let mut play_res_y = 0
+  let script_info : Array[String] = []
   let styles : Array[AssStyle] = []
   let events : Array[AssEvent] = []
+  let other_events : Array[String] = []
   let issues : Array[String] = []
   let mut style_format : Array[String] = [
     "Name", "Fontname", "Fontsize", "PrimaryColour", "SecondaryColour", "OutlineColour",
@@ -876,7 +884,12 @@ pub fn parse_ass_document(source : String) -> AssDocument {
             Some(v) => v
             None => 0
           }
+        } else if key != "scripttype" {
+          script_info.push(line)
         }
+      } else {
+        // Comment (`;...`) or free-form script-info line: keep verbatim.
+        script_info.push(line)
       }
     } else if section == "[v4+ styles]" || section == "[v4 styles]" {
       if starts_with_ci(line, "Format:") {
@@ -961,10 +974,23 @@ pub fn parse_ass_document(source : String) -> AssDocument {
             }
           }
         }
+      } else if !starts_with_ci(line, "Format:") {
+        // Picture:/Sound:/Movie:/Command: and any other event row:
+        // preserved verbatim so a document round-trip loses nothing.
+        other_events.push(line)
       }
     }
   }
-  { title, play_res_x, play_res_y, styles, events, issues, }
+  {
+    title,
+    play_res_x,
+    play_res_y,
+    script_info,
+    styles,
+    events,
+    other_events,
+    issues,
+  }
 }
 
 ///|
@@ -1360,15 +1386,116 @@ pub(all) struct VttCue {
 }
 
 ///|
+/// A WebVTT `REGION` block definition. Percentages are hundredths of a
+/// percent; anchors are `x%,y%` pairs in hundredths. `raw` keeps the
+/// block body verbatim (settings lines joined by `\n`) so unknown or
+/// future region settings survive a round-trip even when the typed
+/// fields do not model them.
+#derive(Eq, Debug)
+pub(all) struct VttRegion {
+  id : String
+  width_percent_x100 : Int32?
+  lines : Int32?
+  region_anchor_x100 : (Int32, Int32)?
+  viewport_anchor_x100 : (Int32, Int32)?
+  scroll : String
+  raw : String
+}
+
+///|
 /// A WebVTT document: the header title (text after `WEBVTT`, often
-/// empty), raw header metadata lines (`Kind: captions`, ...), cues and
-/// parse issues. NOTE/STYLE/REGION blocks are skipped.
+/// empty), raw header metadata lines (`Kind: captions`, ...), `STYLE`
+/// block bodies and `NOTE` block bodies verbatim, `REGION`
+/// definitions, cues and parse issues. Block order relative to cues is
+/// canonicalised on render (style/region/note blocks first, as the
+/// spec requires for STYLE/REGION); content is never dropped.
 #derive(Eq, Debug)
 pub(all) struct VttDocument {
   header : String
   metadata : Array[String]
+  styles : Array[String]
+  regions : Array[VttRegion]
+  notes : Array[String]
   cues : Array[VttCue]
   issues : Array[String]
+}
+
+///|
+/// Parse the body lines of a `REGION` block (`id:foo`, `width:40%`,
+/// `lines:3`, `regionanchor:0%,100%`, `viewportanchor:10%,90%`,
+/// `scroll:up`). Unknown settings are ignored in the typed fields but
+/// remain in `raw`.
+pub fn parse_vtt_region(body : String) -> VttRegion {
+  let mut id = ""
+  let mut width : Int32? = None
+  let mut lines : Int32? = None
+  let mut region_anchor : (Int32, Int32)? = None
+  let mut viewport_anchor : (Int32, Int32)? = None
+  let mut scroll = ""
+  for line in split_lines(body) {
+    for token in split_whitespace(line) {
+      let chars = token.to_array()
+      let mut colon = -1
+      for i in 0..<chars.length() {
+        if chars[i] == ':' {
+          colon = i
+          break
+        }
+      }
+      if colon <= 0 {
+        continue
+      }
+      let key = lower_ascii(chars_slice(chars, 0, colon))
+      let value = chars_slice(chars, colon + 1, chars.length())
+      if key == "id" {
+        id = value
+      } else if key == "width" {
+        width = parse_percent_x100(value)
+      } else if key == "lines" {
+        lines = parse_signed_int(value)
+      } else if key == "scroll" {
+        if lower_ascii(value) == "up" {
+          scroll = "up"
+        }
+      } else if key == "regionanchor" || key == "viewportanchor" {
+        let parts = value.split(",").to_array().map(StringView::to_owned)
+        if parts.length() == 2 {
+          match (parse_percent_x100(parts[0]), parse_percent_x100(parts[1])) {
+            (Some(x), Some(y)) =>
+              if key == "regionanchor" {
+                region_anchor = Some((x, y))
+              } else {
+                viewport_anchor = Some((x, y))
+              }
+            _ => ()
+          }
+        }
+      }
+    }
+  }
+  {
+    id,
+    width_percent_x100: width,
+    lines,
+    region_anchor_x100: region_anchor,
+    viewport_anchor_x100: viewport_anchor,
+    scroll,
+    raw: body,
+  }
+}
+
+///|
+/// True when a line is a WebVTT `NOTE` block start: exactly `NOTE`, or
+/// `NOTE` followed by space/tab (a cue identifier like `NOTEfoo` is
+/// not a comment).
+fn is_vtt_note_start(line : String) -> Bool {
+  if line == "NOTE" {
+    true
+  } else if line.has_prefix("NOTE ") || line.has_prefix("NOTE\t") {
+    true
+  } else {
+    false
+  }
 }
 
 ///|
@@ -1379,13 +1506,21 @@ pub fn parse_vtt_document(source : String) -> VttDocument {
   let lines = split_lines(source)
   let mut header = ""
   let metadata : Array[String] = []
+  let styles : Array[String] = []
+  let regions : Array[VttRegion] = []
+  let notes : Array[String] = []
   let cues : Array[VttCue] = []
   let issues : Array[String] = []
   let mut i = 0
   while i < lines.length() && lines[i].length() == 0 {
     i += 1
   }
-  if i < lines.length() && lines[i].has_prefix("WEBVTT") {
+  if i < lines.length() &&
+    (
+      lines[i] == "WEBVTT" ||
+      lines[i].has_prefix("WEBVTT ") ||
+      lines[i].has_prefix("WEBVTT\t")
+    ) {
     header = trim_text(
       chars_slice(lines[i].to_array(), 6, lines[i].to_array().length()),
     )
@@ -1406,11 +1541,29 @@ pub fn parse_vtt_document(source : String) -> VttDocument {
       i += 1
       continue
     }
-    if lines[i].has_prefix("NOTE") ||
+    if is_vtt_note_start(lines[i]) ||
       lines[i] == "STYLE" ||
       lines[i] == "REGION" {
+      let kind = lines[i]
+      let body_lines : Array[String] = []
+      if is_vtt_note_start(kind) && kind.length() > 4 {
+        // `NOTE comment text` on the first line is part of the body.
+        body_lines.push(
+          trim_text(chars_slice(kind.to_array(), 4, kind.to_array().length())),
+        )
+      }
+      i += 1
       while i < lines.length() && lines[i].length() > 0 {
+        body_lines.push(lines[i])
         i += 1
+      }
+      let body = join_lines(body_lines)
+      if kind == "STYLE" {
+        styles.push(body)
+      } else if kind == "REGION" {
+        regions.push(parse_vtt_region(body))
+      } else {
+        notes.push(body)
       }
       continue
     }
@@ -1474,7 +1627,7 @@ pub fn parse_vtt_document(source : String) -> VttDocument {
       None => issues.push("block \{block_no}: invalid timestamp")
     }
   }
-  { header, metadata, cues, issues, }
+  { header, metadata, styles, regions, notes, cues, issues, }
 }
 
 ///|

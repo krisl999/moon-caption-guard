@@ -1,4 +1,24 @@
 ///|
+/// Text safe for SRT/WebVTT cue bodies: blank lines would end the cue
+/// early on reparse (dropping the rest), and a line that itself looks
+/// like a timing line would inject a cue. Blank lines are dropped and
+/// timing-shaped lines get a leading space (trimmed back on parse).
+fn render_safe_text(text : String) -> String {
+  let kept : Array[String] = []
+  for line in split_lines(text) {
+    if line.length() == 0 {
+      continue
+    }
+    if find_arrow(line) >= 0 && parse_timing_line(line) is Some(_) {
+      kept.push(" " + line)
+    } else {
+      kept.push(line)
+    }
+  }
+  join_lines(kept)
+}
+
+///|
 /// Render cues as SRT with fresh sequential numbering.
 pub fn to_srt(cues : Array[Cue]) -> String {
   let out = StringBuilder()
@@ -11,7 +31,7 @@ pub fn to_srt(cues : Array[Cue]) -> String {
       format_timestamp(cue.end_ms) +
       "\n",
     )
-    out.write_string(cue.text + "\n\n")
+    out.write_string(render_safe_text(cue.text) + "\n\n")
   }
   out.to_string()
 }
@@ -28,7 +48,7 @@ pub fn to_vtt(cues : Array[Cue]) -> String {
       format_timestamp(cue.end_ms, vtt=true) +
       "\n",
     )
-    out.write_string(cue.text + "\n\n")
+    out.write_string(render_safe_text(cue.text) + "\n\n")
   }
   out.to_string()
 }
@@ -39,7 +59,7 @@ pub fn to_vtt(cues : Array[Cue]) -> String {
 /// nearest centisecond; negative input clamps to zero.
 pub fn format_ass_timestamp(ms : Int32) -> String {
   let clamped = if ms < 0 { 0 } else { ms }
-  let centis_total = (clamped + 5) / 10
+  let centis_total = ((clamped.to_int64() + 5) / 10).to_int()
   let centis = centis_total % 100
   let total_seconds = centis_total / 100
   let seconds = total_seconds % 60
@@ -59,10 +79,20 @@ fn escape_ass_text(text : String) -> String {
   // Newlines become `\N`; literal braces would be read back as override
   // tags, so they are dropped, as are simple `<i>`-style markup tags.
   let visible = visible_text(text)
+  let chars = visible.to_array()
   let out = StringBuilder()
-  for c in visible.to_array() {
+  for i in 0..<chars.length() {
+    let c = chars[i]
     if c == '\n' {
       out.write_string("\\N")
+    } else if c == '\\' &&
+      i + 1 < chars.length() &&
+      (chars[i + 1] == 'N' || chars[i + 1] == 'n' || chars[i + 1] == 'h') {
+      // A literal `\N` in the source must not read back as a line
+      // break; a zero-width space after the backslash breaks the
+      // escape while staying invisible.
+      out.write_char(c)
+      out.write_char((0x200B).unsafe_to_char())
     } else if c != '\r' {
       out.write_char(c)
     }
@@ -83,7 +113,17 @@ pub fn to_ass(
 ) -> String {
   let out = StringBuilder()
   out.write_string("[Script Info]\n")
-  out.write_string("Title: " + title + "\n")
+  let mut safe_title = ""
+  for part in split_lines(title) {
+    if part.length() > 0 {
+      safe_title = if safe_title.length() == 0 {
+        part
+      } else {
+        safe_title + " " + part
+      }
+    }
+  }
+  out.write_string("Title: " + safe_title + "\n")
   out.write_string("ScriptType: v4.00+\n")
   out.write_string("PlayResX: 1920\n")
   out.write_string("PlayResY: 1080\n\n")

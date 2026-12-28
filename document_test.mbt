@@ -122,6 +122,7 @@ test "ASS times round to centiseconds and raw newlines become \\N" {
     title: "",
     play_res_x: 0,
     play_res_y: 0,
+    script_info: [],
     styles: [@moon_caption_guard.AssStyle::default()],
     events: [
       {
@@ -141,6 +142,7 @@ test "ASS times round to centiseconds and raw newlines become \\N" {
         is_comment: false,
       },
     ],
+    other_events: [],
     issues: [],
   }
   let rendered = @moon_caption_guard.to_ass_document(doc)
@@ -161,7 +163,7 @@ test "ASS times round to centiseconds and raw newlines become \\N" {
 ///|
 test "WebVTT document round-trips examples/settings.vtt" {
   // Verbatim contents of examples/settings.vtt. The NOTE block is
-  // skipped by the parser and therefore does not come back.
+  // preserved and written back before the cues.
   let source = "WEBVTT - settings demo\n" +
     "\n" +
     "NOTE\n" +
@@ -180,7 +182,9 @@ test "WebVTT document round-trips examples/settings.vtt" {
   assert_eq(doc.cues.length(), 2)
   let rendered = @moon_caption_guard.to_vtt_document(doc)
   assert_true(rendered.has_prefix("WEBVTT - settings demo\n\n"))
-  assert_true(!rendered.contains("NOTE"))
+  assert_true(
+    rendered.contains("NOTE\nCue settings, voice and timestamp tags demo.\n"),
+  )
   // Settings come back in canonical order, values unchanged.
   assert_true(
     rendered.contains(
@@ -192,6 +196,7 @@ test "WebVTT document round-trips examples/settings.vtt" {
   assert_eq(reparsed.issues.length(), 0)
   assert_eq(reparsed.header, doc.header)
   assert_eq(reparsed.metadata, doc.metadata)
+  assert_eq(reparsed.notes, doc.notes)
   assert_eq(reparsed.cues, doc.cues)
   assert_eq(reparsed.cues[0].voices[0].voice, "Narrator")
   assert_eq(reparsed.cues[1].timestamps, [5000])
@@ -218,6 +223,7 @@ test "WebVTT header metadata, identifier and every setting round-trip" {
   assert_eq(reparsed.issues.length(), 0)
   assert_eq(reparsed.header, doc.header)
   assert_eq(reparsed.metadata, doc.metadata)
+  assert_eq(reparsed.notes, doc.notes)
   assert_eq(reparsed.cues, doc.cues)
   assert_eq(reparsed.cues[0].settings.line_number, Some(-2))
   assert_eq(reparsed.cues[0].settings.region, "fred")

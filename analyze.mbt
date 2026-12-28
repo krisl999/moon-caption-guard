@@ -7,30 +7,19 @@
 /// about which parser a document goes through.
 pub fn detect_format(source : String) -> String {
   let lines = split_lines(source)
-  let mut has_events = false
-  let mut has_script_info = false
-  let mut has_dialogue = false
   let mut has_timing = false
+  let mut first_content = ""
   for line in lines {
-    let lower = lower_ascii(line)
-    if lower == "[events]" {
-      has_events = true
-    } else if lower == "[script info]" {
-      has_script_info = true
-    } else if lower.has_prefix("dialogue:") {
-      has_dialogue = true
+    if first_content.length() == 0 && line.length() > 0 {
+      first_content = line
     }
     if find_arrow(line) >= 0 {
       has_timing = true
     }
   }
-  if has_events || (has_script_info && has_dialogue) {
+  if looks_like_ass(lines) {
     "ass"
-  } else if lines.length() > 0 &&
-    (
-      lines[0].has_prefix("WEBVTT") ||
-      (lines.length() > 1 && lines[1].has_prefix("WEBVTT"))
-    ) {
+  } else if first_content.has_prefix("WEBVTT") {
     "vtt"
   } else if has_timing {
     "srt"
@@ -61,40 +50,54 @@ pub(all) struct SubtitleStats {
 pub fn stats(cues : Array[Cue]) -> SubtitleStats {
   let mut first_start = 0
   let mut last_end = 0
-  let mut on_screen = 0
-  let mut chars_total = 0
+  let mut on_screen = (0).to_int64()
+  let mut chars_total = (0).to_int64()
+  let mut timed_chars = (0).to_int64()
   let mut max_cps_x10 = 0
   for i in 0..<cues.length() {
     let cue = cues[i]
     if i == 0 || cue.start_ms < first_start {
       first_start = cue.start_ms
     }
-    if cue.end_ms > last_end {
+    if i == 0 || cue.end_ms > last_end {
       last_end = cue.end_ms
     }
     let duration = cue.end_ms - cue.start_ms
     let chars = visible_char_count(cue.text)
-    chars_total += chars
+    chars_total += chars.to_int64()
     if duration > 0 {
-      on_screen += duration
-      let cps_x10 = chars * 10000 / duration
+      on_screen += duration.to_int64()
+      timed_chars += chars.to_int64()
+      let cps64 = chars.to_int64() * 10000 / duration.to_int64()
+      let cps_x10 = if cps64 > (2147483647).to_int64() {
+        2147483647
+      } else {
+        cps64.to_int()
+      }
       if cps_x10 > max_cps_x10 {
         max_cps_x10 = cps_x10
       }
     }
   }
-  let avg_cps_x10 = if on_screen > 0 {
-    chars_total * 10000 / on_screen
+  let avg64 = if on_screen > (0).to_int64() {
+    timed_chars * 10000 / on_screen
   } else {
-    0
+    (0).to_int64()
+  }
+  let cap = fn(v : Int64) -> Int32 {
+    if v > (2147483647).to_int64() {
+      2147483647
+    } else {
+      v.to_int()
+    }
   }
   {
     cue_count: cues.length(),
     first_start_ms: first_start,
     last_end_ms: last_end,
-    total_on_screen_ms: on_screen,
-    total_visible_chars: chars_total,
-    avg_cps_x10,
+    total_on_screen_ms: cap(on_screen),
+    total_visible_chars: cap(chars_total),
+    avg_cps_x10: cap(avg64),
     max_cps_x10,
   }
 }
@@ -144,6 +147,47 @@ pub fn align_check(
   }
   let missing : Array[Int32] = []
   let mut matched = 0
+  // Fast path: both tracks in start order (the normal case for two
+  // subtitle tracks) allows a two-pointer sweep with the same greedy
+  // result as the quadratic scan below. A secondary cue ending at or
+  // before the current primary start can never match a later primary.
+  let mut both_sorted = true
+  for i in 1..<primary.length() {
+    if primary[i].start_ms < primary[i - 1].start_ms {
+      both_sorted = false
+    }
+  }
+  for i in 1..<secondary.length() {
+    if secondary[i].start_ms < secondary[i - 1].start_ms {
+      both_sorted = false
+    }
+  }
+  if both_sorted {
+    let mut j = 0
+    for cue in primary {
+      while j < secondary.length() && secondary[j].end_ms <= cue.start_ms {
+        j += 1
+      }
+      if j < secondary.length() && secondary[j].start_ms < cue.end_ms {
+        used[j] = true
+        matched += 1
+        j += 1
+      } else {
+        missing.push(cue.index)
+      }
+    }
+    let extra : Array[Int32] = []
+    for k in 0..<secondary.length() {
+      if !used[k] {
+        extra.push(secondary[k].index)
+      }
+    }
+    return {
+      matched,
+      missing_in_secondary: missing,
+      extra_in_secondary: extra,
+    }
+  }
   for cue in primary {
     let mut found = -1
     for j in 0..<secondary.length() {

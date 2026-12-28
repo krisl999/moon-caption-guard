@@ -37,7 +37,10 @@ async fn eprintln(msg : String) -> Unit {
 ///|
 async fn write_stdout(text : String) -> Unit {
   @stdio.stdout.write(@utf8.encode(text)) catch {
-    _ => ()
+    err => {
+      eprintln("error: failed to write stdout: \{Repr(err)}")
+      @env.exit(2)
+    }
   }
 }
 
@@ -71,15 +74,23 @@ fn parse_cli_int(raw : String) -> Int32? {
   if i >= chars.length() {
     return None
   }
-  let mut value = 0
+  let mut value = (0).to_int64()
   while i < chars.length() {
     if !chars[i].is_ascii_digit() {
       return None
     }
-    value = value * 10 + (chars[i].to_int() - '0'.to_int())
+    value = value * 10 + (chars[i].to_int() - '0'.to_int()).to_int64()
+    if value > (2147483647).to_int64() + 1 {
+      return None // out of Int32 range: usage error, never wrap
+    }
     i += 1
   }
-  Some(sign * value)
+  let signed = sign.to_int64() * value
+  if signed > (2147483647).to_int64() || signed < -(2147483647).to_int64() - 1 {
+    None
+  } else {
+    Some(signed.to_int())
+  }
 }
 
 ///|
@@ -355,7 +366,10 @@ fn inspect_ass_text(doc : @lib.AssDocument, styles_only : Bool) -> String {
       comments += 1
     }
   }
-  out.write_string("events: \{doc.events.length()} (\{comments} comments)\n")
+  out.write_string("script info lines: \{doc.script_info.length()}\n")
+  out.write_string(
+    "events: \{doc.events.length()} (\{comments} comments, \{doc.other_events.length()} other)\n",
+  )
   for event in doc.events {
     let mut line = "#\{event.index} [layer \{event.layer}] " +
       "\{@lib.format_timestamp(event.start_ms)} --> " +
@@ -385,7 +399,7 @@ fn inspect_ass_text(doc : @lib.AssDocument, styles_only : Bool) -> String {
 fn inspect_ass_json(doc : @lib.AssDocument, styles_only : Bool) -> String {
   let mut json = "{\"format\":\"ass\",\"title\":\{json_q(doc.title)}," +
     "\"playResX\":\{doc.play_res_x},\"playResY\":\{doc.play_res_y}," +
-    "\"styles\":\{styles_json(doc.styles)}"
+    "\"scriptInfo\":\{json_str_array(doc.script_info)},\"styles\":\{styles_json(doc.styles)}"
   if !styles_only {
     let events : Array[String] = []
     for event in doc.events {
@@ -403,7 +417,9 @@ fn inspect_ass_json(doc : @lib.AssDocument, styles_only : Bool) -> String {
         "\"rawText\":\{json_q(event.raw_text)}}",
       )
     }
-    json += ",\"events\":[" + join_strs(events, ",") + "]"
+    json += ",\"events\":[" +
+      join_strs(events, ",") +
+      "],\"otherEvents\":\{json_str_array(doc.other_events)}"
   }
   json + ",\"issues\":\{json_str_array(doc.issues)}}\n"
 }
@@ -443,6 +459,12 @@ fn inspect_vtt_text(doc : @lib.VttDocument, settings_only : Bool) -> String {
     }
     for line in doc.metadata {
       out.write_string("metadata: \{line}\n")
+    }
+    out.write_string(
+      "style blocks: \{doc.styles.length()}, regions: \{doc.regions.length()}, notes: \{doc.notes.length()}\n",
+    )
+    for region in doc.regions {
+      out.write_string("region: \{region.id}\n")
     }
   }
   out.write_string("cues: \{doc.cues.length()}\n")
@@ -503,7 +525,8 @@ fn inspect_vtt_json(doc : @lib.VttDocument, settings_only : Bool) -> String {
   let mut json = "{\"format\":\"vtt\""
   if !settings_only {
     json += ",\"header\":\{json_q(doc.header)}," +
-      "\"metadata\":\{json_str_array(doc.metadata)}"
+      "\"metadata\":\{json_str_array(doc.metadata)}" +
+      ",\"styles\":\{json_str_array(doc.styles)},\"notes\":\{json_str_array(doc.notes)}"
   }
   json +
   ",\"cues\":[" +
@@ -676,7 +699,7 @@ fn run_demo() -> Unit {
 async fn main {
   let cmd = @argparse.Command(
     "moon-caption-guard",
-    version="1.0.0",
+    version="1.1.0",
     about="Check, fix, convert and inspect SRT / WebVTT / ASS subtitles. Exit 0 ok, 1 quality check failed, 2 usage/IO error. No input file runs a built-in demo.",
     flags=[
       FlagArg(
@@ -831,12 +854,24 @@ async fn main {
   )
   let matches = cmd.parse(env=@env.get_env_vars())
   let input_path = option(matches, "input")
+  let preset_name = option(matches, "preset").unwrap_or("default")
+  // Validate the preset even in demo mode: silently ignoring a bogus
+  // --preset (or an input file next to --demo) hides usage errors.
+  if @lib.QcOptions::preset(preset_name) is None {
+    eprintln(
+      "error: unknown preset '\{preset_name}' (use default, zh, short, course or film)",
+    )
+    @env.exit(2)
+  }
+  if flag(matches, "demo") && input_path is Some(_) {
+    eprintln("error: --demo takes no input file")
+    @env.exit(2)
+  }
   if flag(matches, "demo") || input_path is None {
     run_demo()
     return
   }
   let path = input_path.unwrap()
-  let preset_name = option(matches, "preset").unwrap_or("default")
   let base_options = match @lib.QcOptions::preset(preset_name) {
     Some(options) => options
     None => {
@@ -865,6 +900,21 @@ async fn main {
     max_lines: int_option(matches, "max-lines").unwrap_or(
       base_options.max_lines,
     ),
+  }
+  if options.min_duration_ms < 0 ||
+    options.max_duration_ms < options.min_duration_ms ||
+    options.min_gap_ms < 0 ||
+    options.max_chars_per_second < 1 ||
+    options.max_line_chars < 1 ||
+    options.max_lines < 1 {
+    eprintln(
+      "error: invalid thresholds (durations/gap must be >= 0 with max >= min; max-cps/max-line/max-lines must be >= 1)",
+    )
+    @env.exit(2)
+  }
+  if flag(matches, "json") && flag(matches, "sarif") {
+    eprintln("error: --json and --sarif cannot combine")
+    @env.exit(2)
   }
   let source = read_input(path)
   let outcome = @lib.parse_subtitles(source)
@@ -951,6 +1001,19 @@ async fn main {
     }
     return
   }
+  if option(matches, "compare") is Some(_) &&
+    (
+      flag(matches, "fix") ||
+      flag(matches, "extend") ||
+      flag(matches, "strip-markup") ||
+      flag(matches, "remove-empty") ||
+      flag(matches, "wrap") ||
+      option(matches, "format") is Some(_) ||
+      option(matches, "scale") is Some(_)
+    ) {
+    eprintln("error: --compare only works in check mode")
+    @env.exit(2)
+  }
   let format_option = option(matches, "format")
   let scale_option = option(matches, "scale")
   if flag(matches, "fix") ||
@@ -1005,7 +1068,7 @@ async fn main {
       None => ()
     }
     if flag(matches, "fix") {
-      let fixed = @lib.auto_fix_with_report(cues, options~)
+      let fixed = @lib.auto_fix_with_report(result_cues, options~)
       result_cues = fixed.cues
       if !flag(matches, "quiet") {
         for change in fixed.changes {
@@ -1052,6 +1115,24 @@ async fn main {
     return
   }
   // Check mode (default).
+  if option(matches, "output") is Some(_) {
+    eprintln(
+      "error: --output needs --fix/--format/--preserve (check mode writes the report to stdout)",
+    )
+    @env.exit(2)
+  }
+  // Read the compare track before printing anything, so an unreadable
+  // second file cannot leave a half report on stdout.
+  let compare_outcome = match option(matches, "compare") {
+    Some(other_path) => {
+      if other_path == "-" && path == "-" {
+        eprintln("error: input and --compare cannot both read stdin")
+        @env.exit(2)
+      }
+      Some(@lib.parse_subtitles(read_input(other_path)))
+    }
+    None => None
+  }
   let diagnostics = @lib.validate(cues, options~)
   if flag(matches, "json") {
     println(@lib.diagnostics_json(shifted_outcome, diagnostics))
@@ -1067,11 +1148,15 @@ async fn main {
       Warning => if flag(matches, "strict") { failed = true }
     }
   }
-  match option(matches, "compare") {
-    Some(other_path) => {
-      let other = @lib.parse_subtitles(read_input(other_path))
+  match compare_outcome {
+    Some(other) => {
       let alignment = @lib.align_check(cues, other.cues)
-      write_stdout(@lib.alignment_report(alignment))
+      // Keep stdout machine-readable under --json/--sarif.
+      if flag(matches, "json") || flag(matches, "sarif") {
+        eprintln(@lib.alignment_report(alignment))
+      } else {
+        write_stdout(@lib.alignment_report(alignment))
+      }
       if alignment.missing_in_secondary.length() > 0 ||
         alignment.extra_in_secondary.length() > 0 ||
         other.issues.length() > 0 {

@@ -10,7 +10,7 @@ SRT 编号与定位坐标（对应 CLI 的 `--inspect` / `--styles` / `--setting
 「影视双语」（`examples/film-bilingual.srt`，雨夜车站中英双行 14 条，
 含音效提示与双人对话，故意留一处重叠与一条过快，载入时自动切「影视」预设）
 与「课程含标记」（`examples/course-markup.vtt`，含说话人 `<v>`、强调/术语标记、
-cue settings 与内嵌时间戳，故意留一条闪现，载入时自动切「课程」预设）。
+cue settings 与内嵌时间戳，故意留一条阅读速度过快，载入时自动切「课程」预设）。
 「双语对齐」页签的示例即该影视场景的中/英单语双轨（各 14 条）。
 
 界面细节：页签支持方向键/Home/End 键盘导航（WAI-ARIA tabs 模式），
@@ -48,9 +48,10 @@ python3 -m http.server -d web 8000   # 然后打开 http://localhost:8000
 MoonBit 的 `String` 在 js 目标下就是 JS 字符串，函数值可直接传给 JS，
 所以桥接层不需要任何序列化垫片；JSON 由桥接层拼装返回，页面
 `app.js` 只负责界面渲染（诊断 code 与变更日志的中文名是显示层对照，
-原文同时展示）。修复管线顺序与 CLI 一致：`auto_fix_with_report` →
-`strip_markup` → `remove_empty_cues` → `extend_for_reading_speed` →
-`wrap_lines`，最后 `scale_timing` / `shift`。
+原文同时展示）。修复管线顺序与 CLI 一致：`shift` → `scale_timing` →
+`auto_fix_with_report` → `strip_markup` → `remove_empty_cues` →
+`extend_for_reading_speed` → `wrap_lines`。格式转换页签走扁平导出，
+会丢样式/settings 等结构；保真重渲染用 CLI `--preserve`。
 
 ## 文件
 
@@ -72,7 +73,7 @@ MoonBit 的 `String` 在 js 目标下就是 JS 字符串，函数值可直接传
 #   cp _build/js/release/build/web/bridge/bridge.js web/moon-caption-guard.js
 ```
 
-产物约 293KB（release，含整个库与规范层），是普通经典脚本（IIFE），
+产物约 320KB（release，含整个库与规范层），是普通经典脚本（IIFE），
 `<script src>` 直接引入即可，不需要模块加载器或 Wasm 宿主。
 
 ## 验证记录

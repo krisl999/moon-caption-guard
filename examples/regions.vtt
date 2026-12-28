@@ -1,0 +1,19 @@
+WEBVTT - region and style demo
+Kind: captions
+Language: zh-CN
+
+STYLE
+::cue { background: rgba(0,0,0,0.75); color: #fff }
+::cue(.highlight) { color: #ffd75e }
+
+REGION
+id:fred width:40% lines:3 regionanchor:0%,100% viewportanchor:10%,90% scroll:up
+
+NOTE
+Region + STYLE preservation demo for --preserve / --inspect.
+
+00:00:01.000 --> 00:00:03.500 region:fred align:start
+<c.highlight>区域字幕</c>，样式与区域定义都会保留。
+
+00:00:04.000 --> 00:00:06.500
+普通 cue，往返不丢 STYLE / REGION / NOTE。

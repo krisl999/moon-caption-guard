@@ -385,6 +385,7 @@ const CODE_LABELS = {
   overlap: "与下一条重叠",
   gap_too_small: "与下一条间隔过小",
   out_of_order: "顺序错误",
+  negative_start: "开始时间为负",
 };
 
 // 变更日志的中文对照（原文保留在下方小字）
@@ -392,7 +393,7 @@ const CHANGE_PATTERNS = [
   [/^sorted cues by start time$/, () => "按开始时间重新排序"],
   [/^cue (\d+): start clamped from (-?\d+)ms to 0ms$/,
     (m) => `第 ${m[1]} 条：开始时间从 ${m[2]}ms 钳制到 0`],
-  [/^cue (\d+): duration extended from (\d+)ms to (\d+)ms$/,
+  [/^cue (\d+): duration extended from (-?\d+)ms to (\d+)ms$/,
     (m) => `第 ${m[1]} 条：显示时长从 ${m[2]}ms 补到最短 ${m[3]}ms`],
   [/^cue (\d+): shifted later by (\d+)ms to clear previous cue and keep (\d+)ms gap$/,
     (m) => `第 ${m[1]} 条：整体后移 ${m[2]}ms，避开上一条并保留 ${m[3]}ms 间隔`],
@@ -400,7 +401,7 @@ const CHANGE_PATTERNS = [
     (m) => `第 ${m[1]} 条：拆成 ${m[2]} 行（每行 ≤ ${m[3]} 字）`],
   [/^cue (\d+): extended by (\d+)ms for reading speed \((\d+) chars needs (\d+)ms at (\d+) chars\/sec\)$/,
     (m) => `第 ${m[1]} 条：结束时间延后 ${m[2]}ms 以满足阅读速度（${m[3]} 字需 ${m[4]}ms）`],
-  [/^cue (\d+): still too fast after extending to the limit \((\d+)ms of (\d+)ms needed\); shorten the text or move the next cue$/,
+  [/^cue (\d+): still too fast at the limit \((\d+)ms of (\d+)ms needed\); shorten the text or move the next cue$/,
     (m) => `第 ${m[1]} 条：延到上限仍太快（${m[2]}ms / 需要 ${m[3]}ms），需缩短文本或挪动下一条`],
   [/^cue (\d+): markup stripped$/, (m) => `第 ${m[1]} 条：去除标记`],
   [/^cue (\d+): removed \(no visible text\)$/, (m) => `第 ${m[1]} 条：删除（无可见文本）`],
@@ -438,14 +439,21 @@ const TH_FIELDS = [
   ["th-max-lines", "maxLines"],
 ];
 
+const lastValidThresholds = {};
 function thresholdsCsv() {
-  return TH_FIELDS.map(([id]) => {
+  // Invalid/empty fields keep their last valid value (never 0, which
+  // would manufacture zero-duration "fixes" while the user retypes).
+  return TH_FIELDS.map(([id, key]) => {
     const el = $(id);
-    const v = parseInt(el.value, 10);
-    const ok = Number.isFinite(v) && v >= 0;
+    const raw = String(el.value).trim();
+    const v = /^-?\d+$/.test(raw) ? parseInt(raw, 10) : NaN;
+    const min = key === "minGapMs" ? 0 : 1;
+    const ok = Number.isFinite(v) && v >= min && v <= 2147483647;
     el.setAttribute("aria-invalid", ok ? "false" : "true");
     el.classList.toggle("invalid", !ok);
-    return ok ? v : 0;
+    if (ok) lastValidThresholds[id] = v;
+    const fallback = (presets[currentPreset] || {})[key];
+    return ok ? v : (lastValidThresholds[id] ?? fallback ?? min);
   }).join(",");
 }
 // 同步一组 chip 的选中态（视觉 class + aria-pressed 保持一致）
@@ -474,11 +482,13 @@ function showAppError(message) {
 }
 function clearAppError() { $("app-error").hidden = true; }
 // 无字幕条时禁用导出类按钮，避免下载空文件
-function setExportEnabled(enabled) {
+function setExportEnabled(enabled, reportEnabled = enabled) {
   for (const id of ["run-fix", "copy-fix", "download-fix", "apply-fix",
-                    "copy-convert", "download-convert", "copy-report",
-                    "download-md", "download-json", "download-sarif"])
+                    "copy-convert", "download-convert"])
     $(id).disabled = !enabled;
+  // Reports exist even when every block failed to parse.
+  for (const id of ["copy-report", "download-md", "download-json", "download-sarif"])
+    $(id).disabled = !reportEnabled;
 }
 function applyPreset(name) {
   currentPreset = name;
@@ -498,7 +508,13 @@ function analyze() {
   const flags = ["wrap", "extend", "strip", "empty"]
     .filter((f) => $("flag-" + f).checked).join(",");
   const [scaleNum, scaleDen] = $("scale").value.split("/").map(Number);
-  const shift = parseInt($("shift-ms").value, 10) || 0;
+  const shiftRaw = String($("shift-ms").value).trim();
+  let shift = /^-?\d+$/.test(shiftRaw) ? parseInt(shiftRaw, 10) : 0;
+  const shiftOk = shiftRaw === "" || (/^-?\d+$/.test(shiftRaw) &&
+    shift >= -2147483648 && shift <= 2147483647);
+  $("shift-ms").setAttribute("aria-invalid", shiftOk ? "false" : "true");
+  $("shift-ms").classList.toggle("invalid", !shiftOk);
+  if (!shiftOk) shift = Math.max(-2147483648, Math.min(2147483647, shift || 0));
   let parsed;
   try {
     parsed = JSON.parse(engine.analyze(text, thresholdsCsv(), shift, scaleNum, scaleDen, flags));
@@ -524,7 +540,7 @@ function render(inputText) {
     ? "尚未输入"
     : `${currentFileName ? currentFileName + " · " : ""}识别格式：${r.format.toUpperCase()} · ${r.cues.length} 条 · ${inputText.length} 字符`;
   $("clear-input").disabled = empty;
-  setExportEnabled(hasCues);
+  setExportEnabled(hasCues, hasCues || r.issues.length > 0);
 
   // 结论横幅
   const verdict = $("verdict");
@@ -537,7 +553,7 @@ function render(inputText) {
       ? "没有解析出字幕条"
       : clean
         ? "质检通过"
-        : r.errorCount > 0
+        : r.errorCount > 0 || r.issues.length > 0
           ? "质检未通过 — 有错误需要修复"
           : "基本可用 — 有警告可优化";
   $("verdict-sub").textContent = empty
@@ -594,7 +610,7 @@ function renderStats(r) {
               s.maxCpsX10 > th.maxCps * 10, "最快阅读速度占阈值比例")}</div>
     <div class="stat"><div class="stat-label">健康度</div>
       <div class="stat-value">${s.cueCount ? healthy + "%" : "—"}</div>
-      <div class="stat-note">${s.cueCount ? `无诊断条 ${s.cueCount - badCues}/${s.cueCount} · 错误 ${r.errorCount} · 警告 ${r.warningCount}` : "暂无字幕条"}</div>
+      <div class="stat-note">${s.cueCount ? `无诊断条 ${s.cueCount - badCues}/${s.cueCount} · 错误 ${r.errorCount} · 警告 ${r.warningCount}${r.issues.length ? ` · 解析问题 ${r.issues.length}` : ""}` : "暂无字幕条"}</div>
       ${meter(healthy, healthy < 100 && r.errorCount > 0, "健康度")}</div>`;
 }
 
@@ -617,8 +633,9 @@ function renderTimeline(r) {
   }
   const worst = worstByCue(r);
   box.innerHTML = r.cues.slice(0, MAX_RENDER).map((cue) => {
-    const left = Math.max(0, (cue.start / span) * 100);
-    const width = Math.max(0.6, ((cue.end - cue.start) / span) * 100);
+    const left = Math.min(99.4, Math.max(0, (cue.start / span) * 100));
+    const width = Math.min(100 - left,
+      Math.max(0.6, ((cue.end - cue.start) / span) * 100));
     const sev = worst.get(cue.index);
     const cls = sev === "error" ? " err" : sev === "warning" ? " warn" : "";
     const sevLabel = sev === "error" ? "，有错误" : sev === "warning" ? "，有警告" : "，正常";
@@ -660,15 +677,18 @@ function renderDiagBreakdown(r) {
 
 function renderDiags(r) {
   renderDiagBreakdown(r);
-  $("issues").innerHTML = r.issues.map((issue) => `
+  $("issues").innerHTML = r.issues.slice(0, MAX_RENDER).map((issue) => `
     <div class="issue"><div class="diag-head">
       <span class="sev sev-issue">解析</span><span class="diag-title">无法解析的块</span></div>
-      <div class="diag-msg">${esc(issue)}</div></div>`).join("");
+      <div class="diag-msg">${esc(issue)}</div></div>`).join("") +
+    capNote(r.issues.length, "个解析问题");
   const list = r.diagnostics.filter((d) => diagFilter === "all" || d.severity === diagFilter);
   $("diag-list").innerHTML = !r.cues.length && !r.issues.length
     ? emptyState("暂无诊断。粘贴字幕、拖入文件，或一键载入示例，这里会逐条列出问题并可点击定位。", "film", "影视双语示例")
     : list.length === 0
-      ? `<div class="pass-note">✓ 当前筛选下没有诊断 — 这一档全部通过。</div>`
+      ? (r.issues.length
+          ? `<div class="pass-note">当前筛选下没有诊断，但上方有 ${r.issues.length} 个解析问题未通过。</div>`
+          : `<div class="pass-note">✓ 当前筛选下没有诊断 — 这一档全部通过。</div>`)
       : list.slice(0, MAX_RENDER).map((d) => `
         <button type="button" class="diag ${d.severity}" data-cue="${d.cue}"
           aria-label="第 ${d.cue} 条，${d.severity === "error" ? "错误" : "警告"}：${esc(CODE_LABELS[d.code] || d.code)}，点击定位">
@@ -740,7 +760,7 @@ function colourChip(label, colour) {
   return `<span class="colour-chip">${css ? `<i class="swatch" style="background:${css}"></i>` : ""}${esc(label)} <code>${esc(colour)}</code></span>`;
 }
 function specIssues(issues) {
-  return (issues || []).map((issue) => `
+  return (issues || []).slice(0, MAX_RENDER).map((issue) => `
     <div class="issue"><div class="diag-head">
       <span class="sev sev-issue">解析</span><span class="diag-title">规范层解析问题</span></div>
       <div class="diag-msg">${esc(issue)}</div></div>`).join("");
@@ -751,7 +771,7 @@ function renderSpecAss(spec) {
     spec.title ? `标题：${esc(spec.title)}` : "",
     spec.playResX || spec.playResY ? `播放分辨率 ${spec.playResX}×${spec.playResY}` : "",
   ].filter(Boolean).join(" · ");
-  const styles = spec.styles.map((s) => {
+  const styles = spec.styles.slice(0, MAX_RENDER).map((s) => {
     const flags = [
       s.bold && "粗体", s.italic && "斜体", s.underline && "下划线", s.strikeOut && "删除线",
     ].filter(Boolean);
@@ -772,7 +792,7 @@ function renderSpecAss(spec) {
       <div class="spec-line">${esc(s.line)}</div>
     </article>`;
   }).join("");
-  const events = spec.events.map((e) => `<article class="cue-card ok">
+  const events = spec.events.slice(0, MAX_RENDER).map((e) => `<article class="cue-card ok">
       <div class="cue-head">
         <span class="cue-idx">#${e.index}</span>
         <span class="cue-time">${esc(e.startLabel)} → ${esc(e.endLabel)}</span>
@@ -793,6 +813,13 @@ function renderSpecAss(spec) {
     ${styles || `<div class="empty-note">没有样式行。</div>`}
     <h3 class="subhead">事件与覆盖标签 <span class="meta">${spec.events.length} 条 · <code>{\\pos(…)\\fad(…)}</code> 等结构化拆解</span></h3>
     ${events || `<div class="empty-note">没有事件行。</div>`}
+    ${capNote(spec.events.length, "条事件")}
+    ${(spec.scriptInfo || []).length ? `<h3 class="subhead">Script Info 其余行</h3>` +
+      spec.scriptInfo.slice(0, MAX_RENDER).map((l) =>
+        `<div class="spec-line">${esc(l)}</div>`).join("") : ""}
+    ${(spec.otherEvents || []).length ? `<h3 class="subhead">其他事件行（Picture/Sound 等，保真保留）</h3>` +
+      spec.otherEvents.slice(0, MAX_RENDER).map((l) =>
+        `<div class="spec-line">${esc(l)}</div>`).join("") : ""}
     ${specIssues(spec.issues)}`;
 }
 
@@ -815,7 +842,7 @@ function renderSpecVtt(spec) {
     spec.header ? `文件头：${esc(spec.header)}` : "",
     ...(spec.metadata || []).map((m) => esc(m)),
   ].filter(Boolean).join(" · ");
-  const cues = spec.cues.map((cue) => {
+  const cues = spec.cues.slice(0, MAX_RENDER).map((cue) => {
     const badges = settingsBadges(cue.settingsFields);
     return `<article class="cue-card ok">
       <div class="cue-head">
@@ -837,6 +864,16 @@ function renderSpecVtt(spec) {
   return `${meta ? `<p class="spec-meta">${meta}</p>` : ""}
     <h3 class="subhead">Cue settings / 说话人 / 内嵌时间戳 <span class="meta">${spec.cues.length} 条 · 库的 <code>parse_vtt_document</code></span></h3>
     ${cues || `<div class="empty-note">没有字幕条。</div>`}
+    ${capNote(spec.cues.length, "条")}
+    ${(spec.styles || []).length ? `<h3 class="subhead">STYLE 块（保真保留）</h3>` +
+      spec.styles.slice(0, MAX_RENDER).map((b) =>
+        `<div class="spec-line">${esc(b)}</div>`).join("") : ""}
+    ${(spec.regions || []).length ? `<h3 class="subhead">REGION 定义</h3>` +
+      spec.regions.slice(0, MAX_RENDER).map((rg) =>
+        `<div class="spec-line">${esc(rg.raw)}</div>`).join("") : ""}
+    ${(spec.notes || []).length ? `<h3 class="subhead">NOTE 注释</h3>` +
+      spec.notes.slice(0, MAX_RENDER).map((b) =>
+        `<div class="spec-line">${esc(b)}</div>`).join("") : ""}
     ${specIssues(spec.issues)}`;
 }
 
@@ -844,7 +881,7 @@ function renderSpecSrt(spec) {
   const interesting = spec.cues.filter(
     (c) => c.coordinates || c.sourceIndex !== c.index);
   const positioned = spec.cues.filter((c) => c.coordinates).length;
-  const cards = interesting.map((c) => `<article class="cue-card ok">
+  const cards = interesting.slice(0, MAX_RENDER).map((c) => `<article class="cue-card ok">
       <div class="cue-head">
         <span class="cue-idx">#${c.index}</span>
         <span class="cue-time">${esc(c.startLabel)} → ${esc(c.endLabel)}</span>
@@ -861,6 +898,7 @@ function renderSpecSrt(spec) {
     </article>`).join("");
   return `<h3 class="subhead">编号与定位坐标 <span class="meta">${spec.cues.length} 条 · ${positioned} 条带 <code>X1:/Y1:</code> 坐标 · 库的 <code>parse_srt_detailed</code></span></h3>
     ${cards || `<div class="empty-note">编号整齐、没有定位坐标——SRT 规范层没有额外信息。带 <code>X1:100 X2:600 Y1:400 Y2:450</code> 坐标或跳号的文件会在这里列出。</div>`}
+    ${capNote(interesting.length, "条")}
     ${specIssues(spec.issues)}`;
 }
 
@@ -1009,7 +1047,12 @@ function loadExample(key) {
   if (!ex) return;
   syncPressed(document.querySelectorAll("#examples .chip"),
     (b) => b.dataset.example === key);
-  if (ex.preset) applyPreset(ex.preset);
+  // Every example is self-contained: reset to its intended preset so a
+  // previous example's preset cannot hide its diagnostics.
+  const EXAMPLE_PRESETS = { messy: "zh", clean: "default", vtt: "default",
+    ass: "default", styled: "default", settings: "default",
+    longline: "zh", markup: "default" };
+  applyPreset(ex.preset || EXAMPLE_PRESETS[key] || "zh");
   loadText(ex.text, ex.name);
 }
 async function loadFile(file, extraCount = 0) {

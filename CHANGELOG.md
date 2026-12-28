@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.1.0
+
+- WebVTT `STYLE` / `REGION` / `NOTE` blocks are preserved
+  (`VttDocument.styles/regions/notes`, typed `VttRegion` +
+  `parse_vtt_region`) and written back by `to_vtt_document`; strict
+  `WEBVTT`/`NOTE` header recognition (`WEBVTTXYZ`, `NOTEfoo` are no
+  longer magic). ASS `script_info` extra lines and `other_events`
+  (Picture/Sound/Movie/Command rows) round-trip likewise. Note:
+  `AssDocument`/`VttDocument` gained fields.
+- `validate` overlap/gap sweep in start-time order: non-adjacent and
+  unsorted overlaps are caught, O(n log n). `auto_fix` sorting and
+  sorted-track `align_check` are no longer quadratic.
+- `visible_char_count` counts grapheme clusters; new
+  `visible_display_width` (East Asian width).
+- Fixes from adversarial audit: CLI `--fix --scale` no longer drops
+  the scale; `extend_for_reading_speed` never shortens a cue;
+  `shift`/`scale_timing`/CLI integer parsing saturate or reject
+  instead of wrapping Int32; `--json/--sarif --compare` keeps stdout
+  machine-readable; web demo invalid thresholds keep last valid
+  values, spec/issue lists are capped, verdict accounts for parse
+  issues.
+- Adversarial-audit fixes: astral-plane characters (emoji/CJK ext)
+  no longer truncated by UTF-16/code-point index mixing; literal
+  `<...>`/`{...}` text is not treated as markup; ASS detection no
+  longer triggers on cue text; missing blank-line separators recover
+  the next cue; `wrap_lines` is linear and grapheme-aware; `auto_fix`
+  saturates at the Int32 ceiling and preserves duration when clamping
+  negative starts; exact CPS comparison; new `negative_start`
+  diagnostic; render blank-line/title injection guards; CLI usage
+  errors for conflicting modes and invalid thresholds. Tests 103 -> 115.
+
 ## 1.0.0
 
 - Document-level round-trip rendering (`document.mbt`):

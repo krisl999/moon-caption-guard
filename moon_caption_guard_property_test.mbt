@@ -268,7 +268,7 @@ fn prop_known_codes() -> Array[String] {
   [
     "non_positive_duration", "duration_too_short", "duration_too_long", "reading_speed_too_fast",
     "empty_text", "too_many_lines", "line_too_long", "overlap", "gap_too_small",
-    "out_of_order",
+    "out_of_order", "negative_start",
   ]
 }
 
@@ -277,7 +277,8 @@ fn prop_is_error_code(code : String) -> Bool {
   code == "non_positive_duration" ||
   code == "empty_text" ||
   code == "overlap" ||
-  code == "out_of_order"
+  code == "out_of_order" ||
+  code == "negative_start"
 }
 
 ///|
@@ -457,7 +458,7 @@ test "property: auto_fix duration formula and never moves a cue earlier" {
       // Duration is exactly the clamped original, raised to the minimum:
       // shifting later to clear a neighbour preserves it.
       let clamped_start = prop_max2(cue.start_ms, 0)
-      let expected = prop_max2(cue.end_ms - clamped_start, min_duration)
+      let expected = prop_max2(cue.end_ms - cue.start_ms, min_duration)
       assert_eq(fixed[at].end_ms - fixed[at].start_ms, expected)
       assert_true(fixed[at].start_ms >= clamped_start)
     }
@@ -1349,7 +1350,7 @@ test "property: extend_for_reading_speed never drifts the timeline" {
       // extended all the way to its limit (nothing was left unused).
       let chars = @moon_caption_guard.visible_char_count(after.text)
       let duration = after.end_ms - after.start_ms
-      if chars * 10000 / duration > options.max_chars_per_second * 10 {
+      if chars * 1000 > options.max_chars_per_second * duration {
         let (expected_end, _) = prop_expected_extend(cues, options, i)
         assert_eq(after.end_ms, expected_end)
       }
@@ -1404,9 +1405,13 @@ fn prop_expected_diagnostics(
   options : @moon_caption_guard.QcOptions,
 ) -> Array[(Int32, String, Bool)] {
   let expected : Array[(Int32, String, Bool)] = []
+  let timing = prop_timing_diagnostics(cues, options)
   for i in 0..<cues.length() {
     let cue = cues[i]
     let duration = cue.end_ms - cue.start_ms
+    if cue.start_ms < 0 {
+      expected.push((cue.index, "negative_start", true))
+    }
     if duration <= 0 {
       expected.push((cue.index, "non_positive_duration", true))
     } else {
@@ -1417,14 +1422,22 @@ fn prop_expected_diagnostics(
         expected.push((cue.index, "duration_too_long", false))
       }
       let chars = @moon_caption_guard.visible_char_count(cue.text)
-      if chars * 10000 / duration > options.max_chars_per_second * 10 {
+      if chars * 1000 > options.max_chars_per_second * duration {
         expected.push((cue.index, "reading_speed_too_fast", false))
       }
     }
-    if prop_trim(cue.text).length() == 0 {
+    if @moon_caption_guard.visible_char_count(cue.text) == 0 {
       expected.push((cue.index, "empty_text", true))
     }
-    let lines = prop_lines(cue.text)
+    let all_lines = prop_lines(cue.text)
+    let mut line_count = all_lines.length()
+    while line_count > 0 && all_lines[line_count - 1].length() == 0 {
+      line_count -= 1
+    }
+    let lines : Array[String] = []
+    for li in 0..<line_count {
+      lines.push(all_lines[li])
+    }
     if lines.length() > options.max_lines {
       expected.push((cue.index, "too_many_lines", false))
     }
@@ -1433,19 +1446,68 @@ fn prop_expected_diagnostics(
         expected.push((cue.index, "line_too_long", false))
       }
     }
-    if i + 1 < cues.length() {
-      let next = cues[i + 1]
-      if next.start_ms < cue.end_ms {
-        expected.push((cue.index, "overlap", true))
-      } else if next.start_ms - cue.end_ms < options.min_gap_ms {
-        expected.push((cue.index, "gap_too_small", false))
-      }
-      if next.start_ms < cue.start_ms {
-        expected.push((cue.index, "out_of_order", true))
-      }
+    // Timing diagnostics attached to this cue by the start-order sweep
+    // below, in sweep order, then the input-order inversion check.
+    for d in timing[i] {
+      expected.push(d)
+    }
+    if i + 1 < cues.length() && cues[i + 1].start_ms < cue.start_ms {
+      expected.push((cue.index, "out_of_order", true))
     }
   }
   expected
+}
+
+///|
+/// Oracle for the overlap/gap sweep: positions sorted by (start, input
+/// position) with a plain insertion sort, tracking the latest end.
+fn prop_timing_diagnostics(
+  cues : Array[@moon_caption_guard.Cue],
+  options : @moon_caption_guard.QcOptions,
+) -> Array[Array[(Int32, String, Bool)]] {
+  let per_cue : Array[Array[(Int32, String, Bool)]] = []
+  for _ in 0..<cues.length() {
+    per_cue.push([])
+  }
+  let order : Array[Int32] = []
+  for i in 0..<cues.length() {
+    let mut pos = order.length()
+    while pos > 0 &&
+          (
+            cues[order[pos - 1]].start_ms > cues[i].start_ms ||
+            (
+              cues[order[pos - 1]].start_ms == cues[i].start_ms &&
+              order[pos - 1] > i
+            )
+          ) {
+      pos -= 1
+    }
+    order.insert(pos, i)
+  }
+  let mut max_end = 0
+  let mut max_pos = -1
+  for pos in order {
+    let cue = cues[pos]
+    if max_pos >= 0 {
+      if cue.start_ms < max_end {
+        let overlap_end = if cue.end_ms < max_end {
+          cue.end_ms
+        } else {
+          max_end
+        }
+        if overlap_end - cue.start_ms > 0 {
+          per_cue[max_pos].push((cues[max_pos].index, "overlap", true))
+        }
+      } else if cue.start_ms - max_end < options.min_gap_ms {
+        per_cue[max_pos].push((cues[max_pos].index, "gap_too_small", false))
+      }
+    }
+    if max_pos < 0 || cue.end_ms > max_end {
+      max_end = cue.end_ms
+      max_pos = pos
+    }
+  }
+  per_cue
 }
 
 ///|
@@ -1593,7 +1655,7 @@ test "property: visible text is idempotent and markup-transparent" {
   let rng = prop_rng(171819)
   let fragments = [
     "hello", " ", "<i>", "</i>", "{\\b1}", "{\\b0}", "字", "\t", "world", "，",
-    "<", ">", "{", "}", "abc", "<font color=\"red\">", "</font>", "{\\pos(1,2)}",
+    "3 < 5", "{curly}", "abc", "<font color=\"red\">", "</font>", "{\\pos(1,2)}",
     "\n",
   ]
   for _ in 0..<400 {
@@ -1706,13 +1768,14 @@ test "property: stats match an independent recomputation" {
     let mut last_end = 0
     let mut on_screen = 0
     let mut chars_total = 0
+    let mut timed_chars = 0
     let mut max_cps_x10 = 0
     for i in 0..<cues.length() {
       let cue = cues[i]
       if i == 0 || cue.start_ms < first_start {
         first_start = cue.start_ms
       }
-      if cue.end_ms > last_end {
+      if i == 0 || cue.end_ms > last_end {
         last_end = cue.end_ms
       }
       let duration = cue.end_ms - cue.start_ms
@@ -1720,6 +1783,7 @@ test "property: stats match an independent recomputation" {
       chars_total += chars
       if duration > 0 {
         on_screen += duration
+        timed_chars += chars
         max_cps_x10 = prop_max2(max_cps_x10, chars * 10000 / duration)
       }
     }
@@ -1731,7 +1795,7 @@ test "property: stats match an independent recomputation" {
     assert_eq(
       stats.avg_cps_x10,
       if on_screen > 0 {
-        chars_total * 10000 / on_screen
+        timed_chars * 10000 / on_screen
       } else {
         0
       },

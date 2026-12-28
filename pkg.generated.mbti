@@ -80,6 +80,8 @@ pub fn parse_vtt_cue_settings(String) -> VttCueSettings
 
 pub fn parse_vtt_document(String) -> VttDocument
 
+pub fn parse_vtt_region(String) -> VttRegion
+
 pub fn remove_empty_cues(Array[Cue]) -> FixOutcome
 
 pub fn scale_timing(Array[Cue], Int32, Int32) -> Array[Cue]
@@ -108,6 +110,8 @@ pub fn validate(Array[Cue], options? : QcOptions) -> Array[Diagnostic]
 
 pub fn visible_char_count(String) -> Int32
 
+pub fn visible_display_width(String) -> Int32
+
 pub fn visible_text(String) -> String
 
 pub fn wrap_lines(Array[Cue], options? : QcOptions) -> FixOutcome
@@ -127,8 +131,10 @@ pub(all) struct AssDocument {
   title : String
   play_res_x : Int32
   play_res_y : Int32
+  script_info : Array[String]
   styles : Array[AssStyle]
   events : Array[AssEvent]
+  other_events : Array[String]
   issues : Array[String]
 }
 
@@ -300,8 +306,22 @@ pub fn VttCueSettings::default() -> Self
 pub(all) struct VttDocument {
   header : String
   metadata : Array[String]
+  styles : Array[String]
+  regions : Array[VttRegion]
+  notes : Array[String]
   cues : Array[VttCue]
   issues : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct VttRegion {
+  id : String
+  width_percent_x100 : Int32?
+  lines : Int32?
+  region_anchor_x100 : (Int32, Int32)?
+  viewport_anchor_x100 : (Int32, Int32)?
+  scroll : String
+  raw : String
 }
 
 #derive(Eq, @debug.Debug)

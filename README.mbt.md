@@ -8,7 +8,7 @@
 重叠、闪现、单行过长、阅读速度过快等问题。MoonCaptionGuard 把这些检查做成
 可复用的库和命令行工具，可接入 CI 流水线，在字幕发布前自动拦截。
 
-## 当前能力（v1.0.0）
+## 当前能力（v1.1.0）
 
 - 解析 SRT 与 WebVTT（自动识别 `WEBVTT` 头，支持 cue 标识、cue settings、
   `NOTE` / `STYLE` / `REGION` 块）；格式错误按块报告，不中断整体解析。
@@ -22,8 +22,10 @@
   - 非正时长、空文本、时间重叠、顺序错误（error）
   - 时长过短 / 过长、间隔过小、阅读速度过快（可见字符/秒）、
     行数过多、单行过长（warning）
-- 可见文本统计：忽略 `<i>` 等简单标记与 ASS `{\...}` 覆盖标签后计数，
-  中英文均按字符计。
+- 可见文本统计：忽略 `<i>` 等简单标记与 ASS `{\...}` 覆盖标签后按
+  字素簇计数（组合重音、ZWJ emoji、国旗对各计 1）；另有
+  `visible_display_width` 按东亚宽度计终端格（汉字 2 格）。
+  重叠/间隔检查按开始时间扫描最晚结束点，非相邻、乱序重叠不漏报。
 - 修复原语：整体平移时间轴（钳制到 0 起点并保持时长）、SRT ⇄ WebVTT
   互转、重新编号。
 - ASS/SSA 导出 `to_ass`：生成带 `[Script Info]`、Default 样式与标准
@@ -70,8 +72,11 @@
   转换、下载，离线可用、无外部依赖。重建见 `web/build.sh`。
 - 文档级往返保真（`document.mbt`）：`to_ass_document` /
   `to_vtt_document` / `to_srt_detailed` 把 spec 层结构完整写回——
-  ASS 样式表、事件元数据与 Comment、WebVTT 头/identifier/settings、
-  SRT 源编号与坐标；`render(parse(render(parse(s))))` 幂等，
+  ASS 样式表、事件元数据、Comment、其余 Script Info 行与
+  Picture/Sound 等事件行，WebVTT 头/identifier/settings 及
+  STYLE/REGION/NOTE 块，SRT 源编号与坐标；
+  `render(parse(render(parse(s))))` 幂等（规范化重渲染，非字节原样：
+  ASS 时间百分之一秒、块顺序规范化等边界见 `docs/SPEC_COVERAGE.md`），
   CLI `--preserve` 直接可用。超宽数值（时间戳、坐标、百分比等）
   有溢出守卫，超限拒绝而非静默回绕。
 
@@ -101,7 +106,7 @@ moon run cmd/main --target native -- examples/messy.srt
 ## 快速开始
 
 ```bash
-moon test --target all   # 运行测试（103 个）
+moon test --target all   # 运行测试（115 个）
 moon run cmd/main --target native -- --help          # CLI 帮助
 moon run cmd/main --target native -- examples/messy.srt   # 质检（有问题退出码 1）
 moon run cmd/main --target native                    # 无参数运行内置演示
@@ -134,7 +139,7 @@ moon run cmd/main --target native -- --preserve -o out.ass subs.ass
 cat subs.vtt | moon run cmd/main --target native -- --json -
 ```
 
-退出码：0 正常，1 质检未通过（error / 解析问题 / `--strict` 下的
+输入须为 UTF-8（GBK 等编码请先转码）。退出码：0 正常，1 质检未通过（error / 解析问题 / `--strict` 下的
 warning / 对齐缺失），2 用法或文件读写错误。阈值可用
 `--min-duration`、`--max-cps`、`--max-line` 等参数覆盖预设。
 
@@ -152,7 +157,7 @@ println(@moon_caption_guard.to_srt(fixed.cues))
 `long-line.srt`（拆行演示）、`markup.srt`（去标记演示）、
 `styled.ass`（样式/定位演示）、`settings.vtt`（cue settings 演示）、
 `course-zh.srt` / `course-en.srt`（真实感课程字幕中英对齐长样本）、
-`film-bilingual.srt`（影视双语）、`course-markup.vtt`（课程含标记）。
+`film-bilingual.srt`（影视双语）、`course-markup.vtt`（课程含标记）、`regions.vtt`（STYLE/REGION/NOTE 保真）。
 架构、规范覆盖矩阵与基准数字见 `docs/`。
 
 ## 项目结构
@@ -170,8 +175,8 @@ println(@moon_caption_guard.to_srt(fixed.cues))
   WebVTT cue settings/voice/时间戳标签、SRT 坐标、实体转义
 - `web/` — 网页演示（MoonBit 编译到 JS，浏览器直接打开 `web/index.html`）
 - `document.mbt` — 文档级往返保真渲染（三格式结构完整写回）
-- 测试共 103 个：黑盒（含 `document_test.mbt` 往返、
-  `overflow_test.mbt` 溢出边界）+ 34 条属性/模糊测试
+- 测试共 115 个：黑盒（含 `document_test.mbt` 往返、
+  `overflow_test.mbt` 溢出边界、`v11_test.mbt`）+ 34 条属性/模糊测试
   （每条 200–500 个确定性随机案例，合计约 1 万案例/target）
 
 持续集成（`.github/workflows/stable_check.yml`）在 Ubuntu / macOS /
@@ -196,6 +201,7 @@ Windows 上运行 `moon check --deny-warn`、格式检查、`moon build` 与
 - [x] CLI `--inspect` 结构化规范详情、网页演示规范面板
 - [x] 可复现基准（`bench/`）与架构/规范覆盖文档（`docs/`）
 - [x] 文档级往返保真 + CLI `--preserve`、超宽数值溢出守卫
+- [x] STYLE/REGION/NOTE 与 Script Info 保真、非相邻重叠扫描、字素计数
 - [ ] 发布到 mooncakes.io（元数据与发布包已备好，待账号发布）
 
 ## 许可证

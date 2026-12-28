@@ -45,8 +45,9 @@ fn ass_document_raw_text(raw_text : String) -> String {
 /// or of the ASS format itself:
 ///
 /// - `issues` are diagnostics, not document content, and are not
-///   rendered. Other `[Script Info]` keys (`WrapStyle`, ...) are not
-///   in `AssDocument` either; `ScriptType: v4.00+` is always written.
+///   rendered. Other `[Script Info]` lines and non-Dialogue/Comment
+///   event rows are written back verbatim from `script_info` /
+///   `other_events`; `ScriptType: v4.00+` is always written.
 /// - An empty title and a play resolution of 0 mean "absent" in the
 ///   parser, so they are omitted rather than invented (no default
 ///   1920x1080); each dimension is written only when non-zero, and
@@ -72,6 +73,9 @@ pub fn to_ass_document(doc : AssDocument) -> String {
     out.write_string("Title: " + doc.title + "\n")
   }
   out.write_string("ScriptType: v4.00+\n")
+  for line in doc.script_info {
+    out.write_string(line + "\n")
+  }
   if doc.play_res_x != 0 {
     out.write_string("PlayResX: \{doc.play_res_x}\n")
   }
@@ -115,6 +119,9 @@ pub fn to_ass_document(doc : AssDocument) -> String {
       "\n",
     )
   }
+  for line in doc.other_events {
+    out.write_string(line + "\n")
+  }
   out.to_string()
 }
 
@@ -129,9 +136,11 @@ pub fn to_ass_document(doc : AssDocument) -> String {
 ///
 /// Honest limits:
 ///
-/// - `issues` are not rendered, and `NOTE` / `STYLE` / `REGION`
-///   blocks were already skipped by the parser, so they cannot come
-///   back.
+/// - `issues` are not rendered. `STYLE` / `REGION` / `NOTE` blocks
+///   are written back (in that order) before the first cue, whatever
+///   their original position; a `NOTE` body that itself starts with a
+///   blank line cannot be represented and is not produced by the
+///   parser.
 /// - Settings are written by `format_vtt_cue_settings` in its
 ///   canonical order; an orphan `line_align` / `position_align` with
 ///   no line / position value (only reachable from a malformed
@@ -161,6 +170,19 @@ pub fn to_vtt_document(doc : VttDocument) -> String {
     out.write_string(line + "\n")
   }
   out.write_string("\n")
+  for body in doc.styles {
+    out.write_string("STYLE\n" + body + "\n\n")
+  }
+  for region in doc.regions {
+    out.write_string("REGION\n" + region.raw + "\n\n")
+  }
+  for body in doc.notes {
+    if body.length() == 0 {
+      out.write_string("NOTE\n\n")
+    } else {
+      out.write_string("NOTE\n" + body + "\n\n")
+    }
+  }
   for cue in doc.cues {
     if cue.identifier.length() > 0 {
       out.write_string(cue.identifier + "\n")

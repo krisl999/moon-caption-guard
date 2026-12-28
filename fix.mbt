@@ -5,9 +5,20 @@ pub fn shift(cues : Array[Cue], delta_ms : Int32) -> Array[Cue] {
   let out : Array[Cue] = []
   for cue in cues {
     let duration = cue.end_ms - cue.start_ms
-    let mut start = cue.start_ms + delta_ms
-    if start < 0 {
-      start = 0
+    // Int64 arithmetic + clamping: a huge delta must saturate, not wrap
+    // Int32 and silently land at 0.
+    let shifted = cue.start_ms.to_int64() + delta_ms.to_int64()
+    let max_start = (2147483647).to_int64() - duration.to_int64()
+    let start = if shifted < 0 {
+      0
+    } else if shifted > max_start {
+      if max_start < 0 {
+        0
+      } else {
+        max_start.to_int()
+      }
+    } else {
+      shifted.to_int()
     }
     out.push({
       index: cue.index,
@@ -69,15 +80,11 @@ pub fn auto_fix_with_report(
     options.min_duration_ms
   }
   let changes : Array[String] = []
-  // Insertion sort: subtitle files are small and stability is guaranteed
-  // by the index tie-breaker in `cue_before`.
+  // Merge sort by (start, end, index): O(n log n) even on reversed
+  // input, where insertion sort was quadratic (see bench/).
   let sorted : Array[Cue] = []
-  for cue in cues {
-    let mut pos = sorted.length()
-    while pos > 0 && cue_before(cue, sorted[pos - 1]) {
-      pos -= 1
-    }
-    sorted.insert(pos, cue)
+  for pos in sort_cue_indices(cues, fn(a, b) { cue_before(cues[a], cues[b]) }) {
+    sorted.push(cues[pos])
   }
   let mut reordered = false
   for i in 0..<sorted.length() {
@@ -90,34 +97,48 @@ pub fn auto_fix_with_report(
   }
   let out : Array[Cue] = []
   for cue in sorted {
-    let mut start = cue.start_ms
-    let mut end = cue.end_ms
+    // Int64 working values, saturated back into Int32 at the end: near
+    // the 596-hour ceiling, prev_end + min_gap must not wrap negative
+    // and turn a repaired cue into a negative-duration one.
+    let mut start = cue.start_ms.to_int64()
+    let mut end = cue.end_ms.to_int64()
     if start < 0 {
-      changes.push("cue \{cue.index}: start clamped from \{start}ms to 0ms")
+      changes.push(
+        "cue \{cue.index}: start clamped from \{cue.start_ms}ms to 0ms (duration preserved)",
+      )
+      end -= start
       start = 0
     }
-    if end - start < min_duration {
+    if end - start < min_duration.to_int64() {
       changes.push(
-        "cue \{cue.index}: duration extended from \{end - start}ms to \{min_duration}ms",
+        "cue \{cue.index}: duration extended from \{(end - start).to_int()}ms to \{min_duration}ms",
       )
-      end = start + min_duration
+      end = start + min_duration.to_int64()
     }
     if out.length() > 0 {
-      let prev_end = out[out.length() - 1].end_ms
-      let earliest = prev_end + min_gap
+      let prev_end = out[out.length() - 1].end_ms.to_int64()
+      let earliest = prev_end + min_gap.to_int64()
       if start < earliest {
         let shift_by = earliest - start
         changes.push(
-          "cue \{cue.index}: shifted later by \{shift_by}ms to clear previous cue and keep \{min_gap}ms gap",
+          "cue \{cue.index}: shifted later by \{shift_by.to_int()}ms to clear previous cue and keep \{min_gap}ms gap",
         )
         start += shift_by
         end += shift_by
       }
     }
+    // Saturate into the representable range keeping end > start.
+    let ceiling = (2147483647).to_int64()
+    if end > ceiling {
+      end = ceiling
+    }
+    if start >= end {
+      start = end - 1
+    }
     out.push({
       index: out.length() + 1,
-      start_ms: start,
-      end_ms: end,
+      start_ms: start.to_int(),
+      end_ms: end.to_int(),
       text: cue.text,
     })
   }
@@ -161,44 +182,112 @@ fn wrap_one_line(line : String, max_chars : Int32) -> Array[String] {
     return [line]
   }
   // Too long: wrap the visible text (markup on this line is dropped,
-  // which is documented behaviour of `wrap_lines`).
+  // which is documented behaviour of `wrap_lines`). Counting matches
+  // `visible_char_count` (grapheme clusters, whitespace ignored) via a
+  // prefix-count array, so the break search is linear instead of
+  // recounting the prefix at every candidate break.
   let chars = visible.to_array()
+  let n = chars.length()
+  // prefix[i] = visible clusters in chars[0:i]
+  let prefix : Array[Int32] = [0]
+  let mut prev_zwj = false
+  let mut ri_pending = false
+  let mut prev_cp = -1
+  let mut count = 0
+  for c in chars {
+    if is_space(c) {
+      prev_zwj = false
+      ri_pending = false
+      prev_cp = -1
+    } else {
+      let cp = c.to_int()
+      let is_ri = cp >= 0x1F1E6 && cp <= 0x1F1FF
+      let jamo_join = (
+          prev_cp >= 0x1100 && prev_cp <= 0x115F && cp >= 0x1160 && cp <= 0x11FF
+        ) ||
+        (prev_cp >= 0x1160 && prev_cp <= 0x11A7 && cp >= 0x11A8 && cp <= 0x11FF)
+      if prev_zwj {
+        prev_zwj = cp == 0x200D
+        ri_pending = false
+      } else if is_grapheme_extend(cp) && count > 0 && prev_cp >= 0 {
+        prev_zwj = cp == 0x200D
+        ri_pending = false
+      } else if is_ri && ri_pending {
+        ri_pending = false
+      } else if jamo_join {
+        ri_pending = false
+      } else {
+        count += 1
+        ri_pending = is_ri
+        prev_zwj = cp == 0x200D
+      }
+      prev_cp = cp
+    }
+    prefix.push(count)
+  }
   let out : Array[String] = []
   let mut start = 0
-  while start < chars.length() {
-    // Skip spaces at the start of a wrapped segment.
-    while start < chars.length() && chars[start] == ' ' {
+  while start < n {
+    while start < n && chars[start] == ' ' {
       start += 1
     }
-    if start >= chars.length() {
+    if start >= n {
       break
     }
-    // Find how far `max_chars` visible (non-space) chars reach.
-    let mut seen = 0
+    // Furthest index whose segment holds at most max_chars clusters;
+    // never split inside a cluster (prefix only grows at cluster starts,
+    // so stopping where the count would exceed keeps clusters whole,
+    // except a single cluster longer than the limit).
     let mut end = start
-    while end < chars.length() && seen < max_chars {
-      if chars[end] != ' ' {
-        seen += 1
-      }
+    while end < n && prefix[end + 1] - prefix[start] <= max_chars {
       end += 1
     }
-    if end >= chars.length() {
-      out.push(trim_text(visible[start:].to_owned()))
+    if end == start {
+      end = start + 1
+    }
+    if end >= n {
+      out.push(trim_text(chars_slice(chars, start, n)))
       break
     }
     // Prefer the last break opportunity inside the window, but not so
-    // early that the segment becomes silly (below half the limit).
+    // early that the segment becomes silly (below half the limit), and
+    // never leave closing punctuation at the start of the next line.
     let mut cut = end
     let mut probe = end - 1
     while probe > start {
       if is_break_char(chars[probe]) &&
-        visible_char_count(visible[start:probe + 1].to_owned()) * 2 >= max_chars {
+        (prefix[probe + 1] - prefix[start]) * 2 >= max_chars {
         cut = if chars[probe] == ' ' { probe } else { probe + 1 }
         break
       }
       probe -= 1
     }
-    out.push(trim_text(visible[start:cut].to_owned()))
+    if cut < n &&
+      (
+        chars[cut] == '。' ||
+        chars[cut] == '，' ||
+        chars[cut] == '！' ||
+        chars[cut] == '？' ||
+        chars[cut] == '、' ||
+        chars[cut] == '；' ||
+        chars[cut] == '：'
+      ) {
+      if prefix[cut + 1] - prefix[start] <= max_chars {
+        cut += 1
+      } else if cut > start + 1 {
+        cut -= 1
+      }
+    }
+    // Never split inside a grapheme cluster: a segment starting with
+    // a combining mark / ZWJ continuation / second regional indicator
+    // would count one more standalone than the prefix difference.
+    while cut > start + 1 &&
+          cut < n &&
+          !is_space(chars[cut]) &&
+          prefix[cut + 1] == prefix[cut] {
+      cut -= 1
+    }
+    out.push(trim_text(chars_slice(chars, start, cut)))
     start = cut
   }
   out
@@ -275,10 +364,17 @@ pub fn extend_for_reading_speed(
     let cue = cues[i]
     let duration = cue.end_ms - cue.start_ms
     let chars = visible_char_count(cue.text)
-    // Smallest duration whose reading speed fits: ceil(chars*1000/cps).
-    let needed = (chars * 1000 + max_cps - 1) / max_cps
+    // Smallest duration whose reading speed fits: ceil(chars*1000/cps),
+    // computed in Int64 and capped so huge texts cannot wrap.
+    let needed64 = (chars.to_int64() * 1000 + max_cps.to_int64() - 1) /
+      max_cps.to_int64()
+    let needed = if needed64 > (2147483647).to_int64() {
+      2147483647
+    } else {
+      needed64.to_int()
+    }
     let mut end = cue.end_ms
-    if duration > 0 && needed > duration {
+    if needed > duration && chars > 0 {
       let mut limit = cue.start_ms + options.max_duration_ms
       if i + 1 < cues.length() {
         let gap_limit = cues[i + 1].start_ms - min_gap
@@ -286,7 +382,18 @@ pub fn extend_for_reading_speed(
           limit = gap_limit
         }
       }
-      let target = cue.start_ms + needed
+      // Never shorten: a cue already past max_duration (or already
+      // overlapping the next cue) keeps its end; extending is the only
+      // move this function makes.
+      if limit < cue.end_ms {
+        limit = cue.end_ms
+      }
+      let target64 = cue.start_ms.to_int64() + needed.to_int64()
+      let target = if target64 > (2147483647).to_int64() {
+        2147483647
+      } else {
+        target64.to_int()
+      }
       end = if target < limit { target } else { limit }
       if end > cue.end_ms {
         changes.push(
@@ -295,7 +402,7 @@ pub fn extend_for_reading_speed(
       }
       if end < target {
         changes.push(
-          "cue \{cue.index}: still too fast after extending to the limit (\{end - cue.start_ms}ms of \{needed}ms needed); shorten the text or move the next cue",
+          "cue \{cue.index}: still too fast at the limit (\{end - cue.start_ms}ms of \{needed}ms needed); shorten the text or move the next cue",
         )
       }
     }
@@ -329,16 +436,29 @@ pub fn scale_timing(
       0
     } else {
       // Int64 headroom: a 3-hour film at ratio 25000 is ~2.7e11.
-      ((ms.to_int64() * numerator.to_int64() + (denominator / 2).to_int64()) /
-      denominator.to_int64()).to_int()
+      let scaled = (
+          ms.to_int64() * numerator.to_int64() + (denominator / 2).to_int64()
+        ) /
+        denominator.to_int64()
+      if scaled > (2147483647).to_int64() {
+        2147483647
+      } else {
+        scaled.to_int()
+      }
     }
   }
   let out : Array[Cue] = []
   for cue in cues {
-    let start = scale(cue.start_ms)
+    let mut start = scale(cue.start_ms)
     let mut end = scale(cue.end_ms)
     if cue.end_ms > cue.start_ms && end <= start {
-      end = start + 1
+      // Keep 1ms without overflowing at the Int32 ceiling.
+      if start >= 2147483647 {
+        start = 2147483646
+        end = 2147483647
+      } else {
+        end = start + 1
+      }
     }
     out.push({ index: cue.index, start_ms: start, end_ms: end, text: cue.text, })
   }

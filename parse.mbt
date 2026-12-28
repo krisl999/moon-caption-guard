@@ -1,6 +1,12 @@
 ///|
 fn is_space(c : Char) -> Bool {
-  c == ' ' || c == '\t' || c == '\r' || c == '\n' || c.to_int() == 0xFEFF
+  c == ' ' ||
+  c == '\t' ||
+  c == '\r' ||
+  c == '\n' ||
+  c.to_int() == 0xFEFF ||
+  c.to_int() == 0x00A0 ||
+  c.to_int() == 0x000C
 }
 
 ///|
@@ -17,7 +23,7 @@ fn trim_text(s : String) -> String {
   if lo >= hi {
     ""
   } else {
-    s[lo:hi].to_owned()
+    chars_slice(chars, lo, hi)
   }
 }
 
@@ -88,7 +94,7 @@ pub fn parse_timestamp(s : String) -> Int32? {
   if sep < 0 {
     return None
   }
-  let frac_text = text[sep + 1:].to_owned()
+  let frac_text = chars_slice(chars, sep + 1, chars.length())
   // Normalise the fraction to milliseconds: "5" -> 500, "50" -> 500,
   // and digits past the third are truncated ("5009" -> 500) however
   // many there are, so an over-wide fraction cannot overflow. Every
@@ -111,7 +117,7 @@ pub fn parse_timestamp(s : String) -> Int32? {
     millis *= 10
     taken += 1
   }
-  let clock = text[0:sep].to_owned()
+  let clock = chars_slice(chars, 0, sep)
   let parts = clock.split(":").to_array().map(StringView::to_owned)
   // Total seconds in Int64: each field fits Int32 on its own, but an
   // absurd hour/minute count would overflow the millisecond total.
@@ -207,14 +213,15 @@ fn parse_timing_line(line : String) -> (Int32, Int32)? {
   if arrow < 0 {
     return None
   }
-  let start_text = line[0:arrow].to_owned()
-  let rest = trim_text(line[arrow + 3:].to_owned())
+  let line_chars = line.to_array()
+  let start_text = chars_slice(line_chars, 0, arrow)
+  let rest = trim_text(chars_slice(line_chars, arrow + 3, line_chars.length()))
   // WebVTT cue settings may follow the end time; keep only the first token.
   let mut end_text = rest
   let rest_chars = rest.to_array()
   for i in 0..<rest_chars.length() {
     if is_space(rest_chars[i]) {
-      end_text = rest[0:i].to_owned()
+      end_text = chars_slice(rest_chars, 0, i)
       break
     }
   }
@@ -237,18 +244,25 @@ fn join_lines(lines : Array[String]) -> String {
 }
 
 ///|
-/// Parse SRT, WebVTT or ASS/SSA text. ASS is detected from an `[Events]`
-/// section (or `[Script Info]` plus `Dialogue:` lines) and delegated to
-/// `parse_ass`; WebVTT from its `WEBVTT` header. Cue numbers/identifiers
-/// are optional in SRT/WebVTT.
-pub fn parse_subtitles(source : String) -> ParseOutcome {
-  let lines = split_lines(source)
+/// ASS routing must not trigger on subtitle *text*: an `[Events]` line
+/// inside an SRT/VTT cue (a tutorial about ASS, say) is content. Only
+/// section headers seen before any timing line / WEBVTT header count,
+/// which is where a real ASS document puts them.
+fn looks_like_ass(lines : Array[String]) -> Bool {
   let mut has_events = false
   let mut has_script_info = false
   let mut has_dialogue = false
   for line in lines {
+    if line.length() == 0 {
+      continue
+    }
+    if line.has_prefix("WEBVTT") || find_arrow(line) >= 0 {
+      return false
+    }
     let lower = lower_ascii(line)
-    if lower == "[events]" {
+    if lower == "[events]" ||
+      lower.has_prefix("[events] ") ||
+      lower.has_prefix("[events];") {
       has_events = true
     } else if lower == "[script info]" {
       has_script_info = true
@@ -256,7 +270,17 @@ pub fn parse_subtitles(source : String) -> ParseOutcome {
       has_dialogue = true
     }
   }
-  if has_events || (has_script_info && has_dialogue) {
+  has_events || (has_script_info && has_dialogue)
+}
+
+///|
+/// Parse SRT, WebVTT or ASS/SSA text. ASS is detected from an `[Events]`
+/// section (or `[Script Info]` plus `Dialogue:` lines) and delegated to
+/// `parse_ass`; WebVTT from its `WEBVTT` header. Cue numbers/identifiers
+/// are optional in SRT/WebVTT.
+pub fn parse_subtitles(source : String) -> ParseOutcome {
+  let lines = split_lines(source)
+  if looks_like_ass(lines) {
     return parse_ass(source)
   }
   let cues : Array[Cue] = []
@@ -285,7 +309,7 @@ pub fn parse_subtitles(source : String) -> ParseOutcome {
       i += 1
       continue
     }
-    if lines[i].has_prefix("NOTE") ||
+    if is_vtt_note_start(lines[i]) ||
       lines[i] == "STYLE" ||
       lines[i] == "REGION" {
       while i < lines.length() && lines[i].length() > 0 {
@@ -310,6 +334,20 @@ pub fn parse_subtitles(source : String) -> ParseOutcome {
     i = timing_at + 1
     let text_lines : Array[String] = []
     while i < lines.length() && lines[i].length() > 0 {
+      // Missing blank separator: a numeric/identifier line directly
+      // followed by a timing line starts the next cue, not text.
+      if text_lines.length() > 0 &&
+        find_arrow(lines[i]) < 0 &&
+        i + 1 < lines.length() &&
+        find_arrow(lines[i + 1]) >= 0 &&
+        parse_timing_line(lines[i + 1]) is Some(_) {
+        break
+      }
+      if text_lines.length() > 0 &&
+        find_arrow(lines[i]) >= 0 &&
+        parse_timing_line(lines[i]) is Some(_) {
+        break
+      }
       text_lines.push(lines[i])
       i += 1
     }
@@ -429,7 +467,7 @@ fn split_ass_fields(
     } else {
       commas[commas.length() - right + (field - text_at)]
     }
-    fields.push(trim_text(body[start:end].to_owned()))
+    fields.push(trim_text(chars_slice(chars, start, end)))
   }
   Some(fields)
 }
@@ -462,7 +500,10 @@ pub fn parse_ass(source : String) -> ParseOutcome {
   let issues : Array[String] = []
   let mut has_events_section = false
   for line in lines {
-    if lower_ascii(line) == "[events]" {
+    let lower = lower_ascii(line)
+    if lower == "[events]" ||
+      lower.has_prefix("[events] ") ||
+      lower.has_prefix("[events];") {
       has_events_section = true
     }
   }
@@ -478,7 +519,10 @@ pub fn parse_ass(source : String) -> ParseOutcome {
   for line_no in 0..<lines.length() {
     let line = lines[line_no]
     if line.has_prefix("[") {
-      in_events = lower_ascii(line) == "[events]"
+      let lower = lower_ascii(line)
+      in_events = lower == "[events]" ||
+        lower.has_prefix("[events] ") ||
+        lower.has_prefix("[events];")
       continue
     }
     if !in_events || line.length() == 0 {
