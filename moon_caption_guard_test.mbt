@@ -580,3 +580,145 @@ test "diagnostics_sarif is valid SARIF shape" {
   let clean = @moon_caption_guard.diagnostics_sarif({ cues: [], issues: [], }, [])
   assert_true(clean.contains("\"results\":[]"))
 }
+
+///|
+test "extend_for_reading_speed uses the following gap" {
+  // 40 visible chars at 20 chars/sec needs 2000ms; only 1000ms given,
+  // but the next cue leaves room (5000 - 80ms gap).
+  let cues : Array[@moon_caption_guard.Cue] = [
+    {
+      index: 1,
+      start_ms: 0,
+      end_ms: 1000,
+      text: "abcdefghijklmnopqrstuvwxyz0123456789ABCD",
+    },
+    { index: 2, start_ms: 5000, end_ms: 7000, text: "next", },
+  ]
+  let outcome = @moon_caption_guard.extend_for_reading_speed(cues)
+  assert_eq(outcome.cues[0].end_ms, 2000)
+  assert_eq(outcome.cues[1].end_ms, 7000)
+  assert_eq(outcome.changes.length(), 1)
+  let diagnostics = @moon_caption_guard.validate(outcome.cues)
+  for d in diagnostics {
+    assert_true(d.code != "reading_speed_too_fast")
+  }
+}
+
+///|
+test "extend_for_reading_speed stops at the next cue and reports shortfall" {
+  let cues : Array[@moon_caption_guard.Cue] = [
+    {
+      index: 1,
+      start_ms: 0,
+      end_ms: 1000,
+      text: "abcdefghijklmnopqrstuvwxyz0123456789ABCD",
+    },
+    { index: 2, start_ms: 1500, end_ms: 3500, text: "next", },
+  ]
+  let outcome = @moon_caption_guard.extend_for_reading_speed(cues)
+  // Capped at next start - min_gap (1500 - 80), start never moves.
+  assert_eq(outcome.cues[0].start_ms, 0)
+  assert_eq(outcome.cues[0].end_ms, 1420)
+  assert_eq(outcome.changes.length(), 2)
+  assert_true(outcome.changes[1].contains("still too fast"))
+  // A cue already slow enough is untouched and unreported.
+  let calm = @moon_caption_guard.extend_for_reading_speed([
+    { index: 1, start_ms: 0, end_ms: 3000, text: "slow enough", },
+  ])
+  assert_eq(calm.cues[0].end_ms, 3000)
+  assert_eq(calm.changes.length(), 0)
+}
+
+///|
+test "scale_timing converts frame rates and rounds" {
+  let cues : Array[@moon_caption_guard.Cue] = [
+    { index: 1, start_ms: 1000, end_ms: 3000, text: "a", },
+    { index: 2, start_ms: 3600000, end_ms: 3602000, text: "one hour in", },
+  ]
+  // 23.976fps timing onto 25fps video shrinks times by 23976/25000.
+  let scaled = @moon_caption_guard.scale_timing(cues, 23976, 25000)
+  assert_eq(scaled[0].start_ms, 959)
+  assert_eq(scaled[0].end_ms, 2877)
+  assert_eq(scaled[1].start_ms, 3452544)
+  // Scaling back lands within a millisecond of the original.
+  let back = @moon_caption_guard.scale_timing(scaled, 25000, 23976)
+  assert_true(back[0].start_ms >= 999 && back[0].start_ms <= 1001)
+  assert_true(back[1].start_ms >= 3599999 && back[1].start_ms <= 3600001)
+}
+
+///|
+test "scale_timing guards invalid ratios and tiny cues" {
+  let cues : Array[@moon_caption_guard.Cue] = [
+    { index: 1, start_ms: 10000, end_ms: 10001, text: "blink", },
+  ]
+  assert_eq(@moon_caption_guard.scale_timing(cues, 0, 25)[0].end_ms, 10001)
+  assert_eq(@moon_caption_guard.scale_timing(cues, 25, 0)[0].end_ms, 10001)
+  assert_eq(@moon_caption_guard.scale_timing(cues, -1, 25)[0].end_ms, 10001)
+  // Heavy shrink keeps a positive-duration cue at least 1ms long.
+  let shrunk = @moon_caption_guard.scale_timing(cues, 1, 1000)
+  assert_true(shrunk[0].end_ms > shrunk[0].start_ms)
+}
+
+///|
+test "strip_markup removes tags and empty lines" {
+  let cues : Array[@moon_caption_guard.Cue] = [
+    {
+      index: 1,
+      start_ms: 0,
+      end_ms: 2000,
+      text: "<i>Hello</i> <font color=\"red\">world</font>",
+    },
+    {
+      index: 2,
+      start_ms: 2500,
+      end_ms: 4500,
+      text: "{\\pos(10,10)}定位文字",
+    },
+    { index: 3, start_ms: 5000, end_ms: 7000, text: "plain", },
+  ]
+  let outcome = @moon_caption_guard.strip_markup(cues)
+  assert_eq(outcome.cues[0].text, "Hello world")
+  assert_eq(outcome.cues[1].text, "定位文字")
+  assert_eq(outcome.cues[2].text, "plain")
+  assert_eq(outcome.changes.length(), 2)
+}
+
+///|
+test "remove_empty_cues drops blank cues and renumbers" {
+  let cues : Array[@moon_caption_guard.Cue] = [
+    { index: 1, start_ms: 0, end_ms: 2000, text: "keep", },
+    { index: 2, start_ms: 2500, end_ms: 4500, text: "   ", },
+    { index: 3, start_ms: 5000, end_ms: 7000, text: "<i></i>", },
+    { index: 4, start_ms: 7500, end_ms: 9500, text: "also keep", },
+  ]
+  let outcome = @moon_caption_guard.remove_empty_cues(cues)
+  assert_eq(outcome.cues.length(), 2)
+  assert_eq(outcome.cues[0].index, 1)
+  assert_eq(outcome.cues[1].index, 2)
+  assert_eq(outcome.cues[1].text, "also keep")
+  assert_eq(outcome.changes.length(), 2)
+}
+
+///|
+test "repair pipeline: fix, extend, strip, wrap leaves a clean track" {
+  let outcome = @moon_caption_guard.parse_subtitles(
+    "1\n00:00:01,000 --> 00:00:01,500\n<i>这一条闪得太快根本来不及看完需要延时处理才行</i>\n\n" +
+    "2\n00:00:01,400 --> 00:00:04,000\n第二条和第一条重叠了\n\n" +
+    "3\n00:00:06,000 --> 00:00:08,000\n   \n",
+  )
+  let options = @moon_caption_guard.QcOptions::chinese_preset()
+  let fixed = @moon_caption_guard.auto_fix(outcome.cues, options~)
+  let stripped = @moon_caption_guard.strip_markup(fixed).cues
+  let extended = @moon_caption_guard.extend_for_reading_speed(
+      stripped,
+      options~,
+    ).cues
+  let cleaned = @moon_caption_guard.remove_empty_cues(extended).cues
+  let diagnostics = @moon_caption_guard.validate(cleaned, options~)
+  for d in diagnostics {
+    assert_true(d.severity is Warning)
+    assert_true(d.code != "overlap")
+    assert_true(d.code != "empty_text")
+    assert_true(d.code != "non_positive_duration")
+  }
+}

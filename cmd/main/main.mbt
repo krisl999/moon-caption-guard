@@ -171,7 +171,7 @@ fn run_demo() -> Unit {
 async fn main {
   let cmd = @argparse.Command(
     "moon-caption-guard",
-    version="0.6.0",
+    version="0.7.0",
     about="Check, fix, convert and inspect SRT / WebVTT / ASS subtitles. Exit 0 ok, 1 quality check failed, 2 usage/IO error. No input file runs a built-in demo.",
     flags=[
       FlagArg(
@@ -200,9 +200,24 @@ async fn main {
         about="Fail (exit 1) on warnings too, not only errors",
       ),
       FlagArg(
+        "extend",
+        long="extend",
+        about="Extend too-fast cues into the following gap so reading speed fits (never moves start times)",
+      ),
+      FlagArg(
+        "strip-markup",
+        long="strip-markup",
+        about="Remove <i>/<font> and ASS override markup from cue text",
+      ),
+      FlagArg(
+        "remove-empty",
+        long="remove-empty",
+        about="Drop cues with no visible text and renumber",
+      ),
+      FlagArg(
         "wrap",
         long="wrap",
-        about="With --fix, also re-wrap lines longer than the line limit",
+        about="Re-wrap lines longer than the line limit at punctuation",
       ),
       FlagArg(
         "quiet",
@@ -239,6 +254,11 @@ async fn main {
         long="shift",
         allow_hyphen_values=true,
         about="Shift every cue by this many milliseconds (may be negative)",
+      ),
+      OptionArg(
+        "scale",
+        long="scale",
+        about="Scale all timestamps by NUM/DEN for frame-rate conversion, e.g. --scale 23976/25000 (23.976fps timing onto 25fps video)",
       ),
       OptionArg(
         "compare",
@@ -343,7 +363,14 @@ async fn main {
     return
   }
   let format_option = option(matches, "format")
-  if flag(matches, "fix") || format_option is Some(_) {
+  let scale_option = option(matches, "scale")
+  if flag(matches, "fix") ||
+    flag(matches, "extend") ||
+    flag(matches, "strip-markup") ||
+    flag(matches, "remove-empty") ||
+    flag(matches, "wrap") ||
+    scale_option is Some(_) ||
+    format_option is Some(_) {
     let output_path = option(matches, "output")
     let format = match format_option {
       Some(name) =>
@@ -360,6 +387,34 @@ async fn main {
         }
     }
     let mut result_cues = cues
+    match scale_option {
+      Some(raw) => {
+        let parts = raw.split("/").to_array()
+        let ratio = if parts.length() == 2 {
+          match
+            (
+              parse_cli_int(parts[0].to_owned()),
+              parse_cli_int(parts[1].to_owned()),
+            ) {
+            (Some(num), Some(den)) if num > 0 && den > 0 => Some((num, den))
+            _ => None
+          }
+        } else {
+          None
+        }
+        match ratio {
+          Some((num, den)) =>
+            result_cues = @lib.scale_timing(result_cues, num, den)
+          None => {
+            eprintln(
+              "error: --scale expects NUM/DEN with positive integers, got '\{raw}'",
+            )
+            @env.exit(2)
+          }
+        }
+      }
+      None => ()
+    }
     if flag(matches, "fix") {
       let fixed = @lib.auto_fix_with_report(cues, options~)
       result_cues = fixed.cues
@@ -368,15 +423,35 @@ async fn main {
           eprintln(change)
         }
       }
-      if flag(matches, "wrap") {
-        let wrapped = @lib.wrap_lines(result_cues, options~)
-        result_cues = wrapped.cues
-        if !flag(matches, "quiet") {
-          for change in wrapped.changes {
-            eprintln(change)
-          }
+    }
+    // Text/timing refinements, in a fixed documented order:
+    // strip markup, drop empty cues, extend fast cues, then wrap.
+    let report = async fn(changes : Array[String]) {
+      if !flag(matches, "quiet") {
+        for change in changes {
+          eprintln(change)
         }
       }
+    }
+    if flag(matches, "strip-markup") {
+      let stripped = @lib.strip_markup(result_cues)
+      result_cues = stripped.cues
+      report(stripped.changes)
+    }
+    if flag(matches, "remove-empty") {
+      let cleaned = @lib.remove_empty_cues(result_cues)
+      result_cues = cleaned.cues
+      report(cleaned.changes)
+    }
+    if flag(matches, "extend") {
+      let extended = @lib.extend_for_reading_speed(result_cues, options~)
+      result_cues = extended.cues
+      report(extended.changes)
+    }
+    if flag(matches, "wrap") {
+      let wrapped = @lib.wrap_lines(result_cues, options~)
+      result_cues = wrapped.cues
+      report(wrapped.changes)
     }
     write_output(output_path, render(result_cues, format))
     if outcome.issues.length() > 0 {

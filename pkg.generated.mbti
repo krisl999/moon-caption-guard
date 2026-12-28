@@ -20,6 +20,8 @@ pub fn diagnostics_json(ParseOutcome, Array[Diagnostic]) -> String
 
 pub fn diagnostics_sarif(ParseOutcome, Array[Diagnostic], uri? : String) -> String
 
+pub fn extend_for_reading_speed(Array[Cue], options? : QcOptions) -> FixOutcome
+
 pub fn format_ass_timestamp(Int32) -> String
 
 pub fn format_timestamp(Int32, vtt? : Bool) -> String
@@ -34,11 +36,17 @@ pub fn parse_subtitles(String) -> ParseOutcome
 
 pub fn parse_timestamp(String) -> Int32?
 
+pub fn remove_empty_cues(Array[Cue]) -> FixOutcome
+
+pub fn scale_timing(Array[Cue], Int32, Int32) -> Array[Cue]
+
 pub fn shift(Array[Cue], Int32) -> Array[Cue]
 
 pub fn stats(Array[Cue]) -> SubtitleStats
 
 pub fn stats_report(SubtitleStats) -> String
+
+pub fn strip_markup(Array[Cue]) -> FixOutcome
 
 pub fn to_ass(Array[Cue], title? : String) -> String
 

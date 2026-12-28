@@ -8,7 +8,7 @@
 重叠、闪现、单行过长、阅读速度过快等问题。MoonCaptionGuard 把这些检查做成
 可复用的库和命令行工具，可接入 CI 流水线，在字幕发布前自动拦截。
 
-## 当前能力（v0.6.0）
+## 当前能力（v0.7.0）
 
 - 解析 SRT 与 WebVTT（自动识别 `WEBVTT` 头，支持 cue 标识、cue settings、
   `NOTE` / `STYLE` / `REGION` 块）；格式错误按块报告，不中断整体解析。
@@ -51,6 +51,13 @@
   SARIF 2.1.0 诊断导出 `diagnostics_sarif`（GitHub code scanning）。
 - 三档场景预设：短视频 `short_video_preset`、课程 `course_preset`、
   影视 `film_preset`，可按名字查 `QcOptions::preset("zh")`。
+- 过快 cue 自动延时 `extend_for_reading_speed`：把结束时间延进后面的
+  空档直到阅读速度达标，不动开始时间、不让时间轴漂移；空档不够时
+  延到上限并在变更日志里明说还差多少。
+- 帧率缩放 `scale_timing`：全部时间戳按比例缩放（如 23.976fps 字幕
+  配 25fps 视频用 23976/25000），四舍五入到毫秒。
+- 文本清理 `strip_markup` / `remove_empty_cues`：去掉 `<i>`、`<font>`
+  与 ASS 覆盖标记，删除无可见文本的 cue 并重新编号。
 
 库本身不做文件 I/O：调用方传入字幕文本，拿回 cue、诊断或渲染结果，
 同一份代码可用于 CLI、Wasm 页面或其他 MoonBit 包。
@@ -78,7 +85,7 @@ moon run cmd/main --target native -- examples/messy.srt
 ## 快速开始
 
 ```bash
-moon test --target all   # 运行测试（32 个）
+moon test --target all   # 运行测试（39 个）
 moon run cmd/main --target native -- --help          # CLI 帮助
 moon run cmd/main --target native -- examples/messy.srt   # 质检（有问题退出码 1）
 moon run cmd/main --target native                    # 无参数运行内置演示
@@ -101,6 +108,10 @@ moon run cmd/main --target native -- --shift -500 --format srt subs.srt
 # 统计信息；双语对齐检查（中文轨 vs 英文轨）
 moon run cmd/main --target native -- --info subs.ass
 moon run cmd/main --target native -- --compare subs-en.srt subs.srt
+# 过快延时 + 去标记 + 去空 cue（可与 --fix 组合，顺序固定）
+moon run cmd/main --target native -- --fix --extend --strip-markup --remove-empty --preset zh subs.srt
+# 帧率转换：23.976fps 时间轴配 25fps 视频
+moon run cmd/main --target native -- --scale 23976/25000 subs.srt
 # stdin 输入
 cat subs.vtt | moon run cmd/main --target native -- --json -
 ```
@@ -118,21 +129,24 @@ println(@moon_caption_guard.to_srt(fixed.cues))
 ```
 
 示例字幕在 `examples/`：`messy.srt`（闪现+重叠的待修复样本）、
-`clean.ass` / `clean.srt`（干净样本）、`clean-en.srt`（与 `clean.ass`
-对齐的英文轨，供 `--compare` 演示）、`long-line.srt`（拆行演示）。
+`clean.ass` / `clean.srt` / `clean.vtt`（干净样本）、`clean-en.srt`
+（与 `clean.ass` 对齐的英文轨，供 `--compare` 演示）、
+`long-line.srt`（拆行演示）、`markup.srt`（去标记演示）。
 
 ## 项目结构
 
 - `types.mbt` — 核心类型（`Cue`、`Diagnostic`、`QcOptions` 及中文预设）
 - `parse.mbt` — SRT / WebVTT / ASS 解析与时间戳处理
 - `qc.mbt` — 可见文本统计与 `validate` 质检规则
-- `fix.mbt` — `shift` 平移与 `auto_fix` 自动修复
+- `fix.mbt` — `shift` 平移、`auto_fix` 自动修复、过快延时、帧率缩放、
+  去标记与去空 cue
 - `render.mbt` — SRT / WebVTT / ASS 导出、JSON/SARIF 诊断、Markdown 报告
 - `analyze.mbt` — 格式识别、统计、双语对齐检查
 - `cmd/main/` — 命令行工具（检查/修复/转换/统计，native；无参数跑演示）
 - `examples/` — 示例字幕（待修复、干净、中英对齐、长行拆行样本）
-- `moon_caption_guard_test.mbt` — 32 个黑盒测试，覆盖解析、质检全部
-  诊断码、修复、拆行、互转往返、统计、对齐与 JSON/SARIF 导出
+- `moon_caption_guard_test.mbt` — 39 个黑盒测试，覆盖解析、质检全部
+  诊断码、修复、延时、缩放、拆行、互转往返、统计、对齐与
+  JSON/SARIF 导出
 
 持续集成（`.github/workflows/stable_check.yml`）在 Ubuntu / macOS /
 Windows 上运行 `moon check --deny-warn`、格式检查、`moon build` 与
@@ -144,7 +158,8 @@ Windows 上运行 `moon check --deny-warn`、格式检查、`moon build` 与
 - [x] ASS/SSA 导出 `to_ass`（含往返测试）
 - [x] 自动修复：重叠消解、最小间隔、非正时长、排序与重新编号
 - [x] 自动修复进阶：过长行按标点拆行 `wrap_lines`
-- [ ] 过快 cue 自动延时（需与相邻 cue 协调，暂缓）
+- [x] 过快 cue 自动延时 `extend_for_reading_speed`（延进空档、不漂移）
+- [x] 帧率缩放 `scale_timing`、去标记与去空 cue
 - [x] 中文阅读速度预设 `chinese_preset`
 - [x] 短视频 / 课程 / 影视三档预设
 - [x] CLI：读取文件、输出 JSON/SARIF 诊断、非零退出码供 CI 使用

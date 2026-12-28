@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0
+
+- Library: `extend_for_reading_speed` (extend too-fast cues into the
+  following gap, capped by next cue and max duration, shortfall
+  reported), `scale_timing` (frame-rate conversion ratio, rounded to
+  ms), `strip_markup`, `remove_empty_cues`. All additive; no existing
+  behaviour changed.
+- CLI: `--extend`, `--strip-markup`, `--remove-empty`, `--scale
+  NUM/DEN`; `--wrap` now also works without `--fix`. Fixed pipeline
+  order: scale, shift, fix, strip, remove-empty, extend, wrap.
+- Examples: `clean.vtt`, `markup.srt`. Tests 32 -> 39.
+
 ## 0.6.0
 
 - Real CLI in `cmd/main` (native): check / `--fix` / `--info` /

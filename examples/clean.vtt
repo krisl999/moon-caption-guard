@@ -1,0 +1,10 @@
+WEBVTT
+
+NOTE clean WebVTT sample with identifier and cue settings
+
+intro
+00:00:01.000 --> 00:00:03.000 align:center
+大家好，欢迎来到今天的课程
+
+00:00:03.500 --> 00:00:06.000
+这一条时间轴是干净的

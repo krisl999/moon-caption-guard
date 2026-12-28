@@ -247,3 +247,151 @@ pub fn wrap_lines(
   }
   { cues: out, changes, }
 }
+
+///|
+/// Extend cues that are too fast to read into the gap that follows them.
+///
+/// For every cue whose visible reading speed exceeds
+/// `options.max_chars_per_second`, the end time is pushed later until
+/// the speed fits, but never past the next cue's start minus
+/// `options.min_gap_ms` and never beyond `options.max_duration_ms` on
+/// screen. Start times and text are untouched, so the timeline never
+/// drifts; a cue that still cannot fit is extended to its limit and
+/// the shortfall is reported instead of hidden. Cues are processed in
+/// the order given (run `auto_fix` first for unsorted input).
+pub fn extend_for_reading_speed(
+  cues : Array[Cue],
+  options~ : QcOptions = QcOptions::default(),
+) -> FixOutcome {
+  let max_cps = if options.max_chars_per_second < 1 {
+    1
+  } else {
+    options.max_chars_per_second
+  }
+  let min_gap = if options.min_gap_ms < 0 { 0 } else { options.min_gap_ms }
+  let changes : Array[String] = []
+  let out : Array[Cue] = []
+  for i in 0..<cues.length() {
+    let cue = cues[i]
+    let duration = cue.end_ms - cue.start_ms
+    let chars = visible_char_count(cue.text)
+    // Smallest duration whose reading speed fits: ceil(chars*1000/cps).
+    let needed = (chars * 1000 + max_cps - 1) / max_cps
+    let mut end = cue.end_ms
+    if duration > 0 && needed > duration {
+      let mut limit = cue.start_ms + options.max_duration_ms
+      if i + 1 < cues.length() {
+        let gap_limit = cues[i + 1].start_ms - min_gap
+        if gap_limit < limit {
+          limit = gap_limit
+        }
+      }
+      let target = cue.start_ms + needed
+      end = if target < limit { target } else { limit }
+      if end > cue.end_ms {
+        changes.push(
+          "cue \{cue.index}: extended by \{end - cue.end_ms}ms for reading speed (\{chars} chars needs \{needed}ms at \{max_cps} chars/sec)",
+        )
+      }
+      if end < target {
+        changes.push(
+          "cue \{cue.index}: still too fast after extending to the limit (\{end - cue.start_ms}ms of \{needed}ms needed); shorten the text or move the next cue",
+        )
+      }
+    }
+    out.push({
+      index: cue.index,
+      start_ms: cue.start_ms,
+      end_ms: end,
+      text: cue.text,
+    })
+  }
+  { cues: out, changes, }
+}
+
+///|
+/// Scale every timestamp by `numerator / denominator`, for frame-rate
+/// conversion (e.g. subtitles timed for 23.976fps shown on 25fps
+/// video: `scale_timing(cues, 23976, 25000)`). Results round to the
+/// nearest millisecond and clamp at zero; a cue with positive duration
+/// keeps at least 1ms. A non-positive numerator or denominator returns
+/// the input unchanged.
+pub fn scale_timing(
+  cues : Array[Cue],
+  numerator : Int32,
+  denominator : Int32,
+) -> Array[Cue] {
+  if numerator <= 0 || denominator <= 0 {
+    return cues
+  }
+  let scale = fn(ms : Int32) -> Int32 {
+    if ms <= 0 {
+      0
+    } else {
+      // Int64 headroom: a 3-hour film at ratio 25000 is ~2.7e11.
+      ((ms.to_int64() * numerator.to_int64() + (denominator / 2).to_int64()) /
+      denominator.to_int64()).to_int()
+    }
+  }
+  let out : Array[Cue] = []
+  for cue in cues {
+    let start = scale(cue.start_ms)
+    let mut end = scale(cue.end_ms)
+    if cue.end_ms > cue.start_ms && end <= start {
+      end = start + 1
+    }
+    out.push({ index: cue.index, start_ms: start, end_ms: end, text: cue.text, })
+  }
+  out
+}
+
+///|
+/// Remove markup (`<i>`, `<font ...>`, ASS `{\...}`) from cue text,
+/// trimming each line and dropping lines that become empty. Timing is
+/// untouched. Useful before handing subtitles to a player or platform
+/// that renders tags literally.
+pub fn strip_markup(cues : Array[Cue]) -> FixOutcome {
+  let changes : Array[String] = []
+  let out : Array[Cue] = []
+  for cue in cues {
+    let kept : Array[String] = []
+    for line in split_lines(visible_text(cue.text)) {
+      if line.length() > 0 {
+        kept.push(line)
+      }
+    }
+    let text = join_lines(kept)
+    if text != cue.text {
+      changes.push("cue \{cue.index}: markup stripped")
+    }
+    out.push({
+      index: cue.index,
+      start_ms: cue.start_ms,
+      end_ms: cue.end_ms,
+      text,
+    })
+  }
+  { cues: out, changes, }
+}
+
+///|
+/// Drop cues with no visible text (empty, whitespace-only or markup
+/// only) and renumber the rest from 1. Timing of kept cues is
+/// untouched.
+pub fn remove_empty_cues(cues : Array[Cue]) -> FixOutcome {
+  let changes : Array[String] = []
+  let out : Array[Cue] = []
+  for cue in cues {
+    if visible_char_count(cue.text) == 0 {
+      changes.push("cue \{cue.index}: removed (no visible text)")
+    } else {
+      out.push({
+        index: out.length() + 1,
+        start_ms: cue.start_ms,
+        end_ms: cue.end_ms,
+        text: cue.text,
+      })
+    }
+  }
+  { cues: out, changes, }
+}
