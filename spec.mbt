@@ -419,7 +419,7 @@ fn ass_known_tag_prefix(token : String) -> String {
     "2c", "3c", "4c", "alpha", "1a", "2a", "3a", "4a", "b", "i", "u", "s", "bord",
     "xbord", "ybord", "shad", "xshad", "yshad", "be", "blur", "fn", "fs", "fscx",
     "fscy", "fsp", "frx", "fry", "frz", "fr", "fax", "fay", "fe", "k", "K", "kf",
-    "ko", "q", "r", "pbo", "p",
+    "ko", "kt", "q", "r", "pbo", "p",
   ]
   let mut best = ""
   for name in known {
@@ -566,35 +566,55 @@ pub fn ass_move(text : String) -> (Int32, Int32, Int32, Int32)? {
 }
 
 ///|
+/// SSA alignment codes onto the ASS numpad grid: 1/2/3 bottom row,
+/// 9/10/11 middle row, 5/6/7 top row. Values outside the SSA set
+/// (including 4 and 8, which some mixed files already write as numpad
+/// positions) are returned unchanged.
+fn ssa_alignment_to_numpad(value : Int32) -> Int32 {
+  match value {
+    1 => 1
+    2 => 2
+    3 => 3
+    9 => 4
+    10 => 5
+    11 => 6
+    5 => 7
+    6 => 8
+    7 => 9
+    _ => value
+  }
+}
+
+///|
 /// The alignment override as a numpad position 1-9: `\an8` directly, or
 /// the legacy SSA `\a` codes mapped onto the same grid
-/// (1/2/3 bottom, 9/10/11 middle, 5/6/7 top). `None` when neither tag
-/// is present or the value is out of range.
+/// (1/2/3 bottom, 9/10/11 middle, 5/6/7 top). When several alignment
+/// tags appear the last valid one wins, whichever spelling it uses,
+/// mirroring how renderers apply override blocks left to right;
+/// invalid values are ignored. `None` when no valid tag is present.
 pub fn ass_alignment(text : String) -> Int32? {
-  match ass_override_args(text, "an") {
-    Some(args) if args.length() >= 1 =>
-      match parse_signed_int(args[0]) {
-        Some(v) if v >= 1 && v <= 9 => return Some(v)
-        _ => ()
+  let mut result : Int32? = None
+  for tag in parse_ass_overrides(text) {
+    let name = lower_ascii(tag.name)
+    if (name == "an" || name == "a") && tag.args.length() >= 1 {
+      match parse_signed_int(tag.args[0]) {
+        Some(value) =>
+          if name == "an" {
+            if value >= 1 && value <= 9 {
+              result = Some(value)
+            }
+          } else {
+            match value {
+              1 | 2 | 3 | 5 | 6 | 7 | 9 | 10 | 11 =>
+                result = Some(ssa_alignment_to_numpad(value))
+              _ => ()
+            }
+          }
+        None => ()
       }
-    _ => ()
+    }
   }
-  match ass_override_args(text, "a") {
-    Some(args) if args.length() >= 1 =>
-      match parse_signed_int(args[0]) {
-        Some(1) => Some(1)
-        Some(2) => Some(2)
-        Some(3) => Some(3)
-        Some(9) => Some(4)
-        Some(10) => Some(5)
-        Some(11) => Some(6)
-        Some(5) => Some(7)
-        Some(6) => Some(8)
-        Some(7) => Some(9)
-        _ => None
-      }
-    _ => None
-  }
+  result
 }
 
 ///|
@@ -625,12 +645,16 @@ pub fn ass_colour(text : String, which~ : Int32 = 1) -> String? {
 }
 
 ///|
-/// One row of an ASS `[V4+ Styles]` table (SSA `[V4 Styles]` rows are
-/// mapped onto the same fields by name; fields that format lacks keep
-/// their defaults). Colours are kept exactly as written (`&HAABBGGRR&`
-/// in ASS, `&HBBGGRR` in SSA). Decimal quantities are hundredths:
-/// `font_size_x100` 4850 is 48.5pt. Boolean style flags accept the ASS
-/// `-1`/`0` convention (any non-zero value is true).
+/// One row of an ASS `[V4+ Styles]` / `[V4++ Styles]` table (SSA
+/// `[V4 Styles]` rows are mapped onto the same fields by name, with
+/// SSA alignment codes converted to numpad positions and
+/// `TertiaryColour` standing in for the outline colour; fields that
+/// format lacks keep their defaults). `&H...` colours are kept exactly
+/// as written, while decimal colours (the SSA-era spelling) are
+/// normalised to eight hex digits (`16777215` becomes `&H00FFFFFF`).
+/// Decimal quantities are hundredths: `font_size_x100` 4850 is 48.5pt
+/// and `scale_x_x100` 10000 is 100%. Boolean style flags accept the
+/// ASS `-1`/`0` convention (any non-zero value is true).
 #derive(Eq, Debug)
 pub(all) struct AssStyle {
   name : String
@@ -644,8 +668,8 @@ pub(all) struct AssStyle {
   italic : Bool
   underline : Bool
   strike_out : Bool
-  scale_x : Int32
-  scale_y : Int32
+  scale_x_x100 : Int32
+  scale_y_x100 : Int32
   spacing_x100 : Int32
   angle_x100 : Int32
   border_style : Int32
@@ -674,8 +698,8 @@ pub fn AssStyle::default() -> AssStyle {
     italic: false,
     underline: false,
     strike_out: false,
-    scale_x: 100,
-    scale_y: 100,
+    scale_x_x100: 10000,
+    scale_y_x100: 10000,
     spacing_x100: 0,
     angle_x100: 0,
     border_style: 1,
@@ -714,13 +738,35 @@ pub(all) struct AssEvent {
 }
 
 ///|
+/// A section of an ASS document that the typed model does not
+/// interpret, kept verbatim: `[Fonts]` and `[Graphics]` embedded data,
+/// `[Aegisub Project Garbage]` / `[Aegisub Extradata]`, and any
+/// unknown section. `name` is the header text as written, without the
+/// brackets (`"Fonts"`, `"Aegisub Project Garbage"`); the empty name
+/// is the preamble, the lines before the first section header.
+/// `lines` are the section body exactly as written, internal blank
+/// lines included (blank lines at the edges are separators and are
+/// stripped). `after_events` records whether the section appeared
+/// after the `[Events]` header, which is where `to_ass_document`
+/// writes it back; preamble sections are written at the very top.
+#derive(Eq, Debug)
+pub(all) struct AssRawSection {
+  name : String
+  lines : Array[String]
+  after_events : Bool
+}
+
+///|
 /// A whole ASS document: `[Script Info]` title and play resolution
 /// (0 when absent), the remaining script-info lines verbatim
 /// (`WrapStyle: 0`, `YCbCr Matrix: TV.709`, comments, ...; `Title`,
 /// `PlayResX/Y` and `ScriptType` are not repeated there), the style
-/// table, every Dialogue/Comment event, other event rows verbatim
-/// (`Picture:`/`Sound:`/`Movie:`/`Command:` lines), and parse issues
-/// in the same style as `ParseOutcome.issues`.
+/// table, style-section lines that are not usable `Style:` rows
+/// (`other_styles`, verbatim), every Dialogue/Comment event, other
+/// event rows verbatim (`Picture:`/`Sound:`/`Movie:`/`Command:` lines
+/// and malformed Dialogue/Comment rows), uninterpreted sections
+/// verbatim (`extra_sections`), and parse issues in the same style as
+/// `ParseOutcome.issues`.
 #derive(Eq, Debug)
 pub(all) struct AssDocument {
   title : String
@@ -728,138 +774,650 @@ pub(all) struct AssDocument {
   play_res_y : Int32
   script_info : Array[String]
   styles : Array[AssStyle]
+  other_styles : Array[String]
   events : Array[AssEvent]
   other_events : Array[String]
+  extra_sections : Array[AssRawSection]
   issues : Array[String]
 }
 
 ///|
-fn ass_field(
+/// An empty document: no title, resolution, styles, events or extra
+/// sections. Rendering it produces the canonical empty skeleton.
+pub fn AssDocument::default() -> AssDocument {
+  {
+    title: "",
+    play_res_x: 0,
+    play_res_y: 0,
+    script_info: [],
+    styles: [],
+    other_styles: [],
+    events: [],
+    other_events: [],
+    extra_sections: [],
+    issues: [],
+  }
+}
+
+///|
+/// First field among `names` (alias priority order) that is present in
+/// `format` with a non-empty value, as `(index, value)`; `(-1, "")`
+/// when none qualifies. Present-but-empty counts as absent, so an
+/// empty `OutlineColour` still falls back to `TertiaryColour`.
+fn ass_first_field(
   fields : Array[String],
   format : Array[String],
-  name : String,
+  names : Array[String],
+) -> (Int32, String) {
+  for name in names {
+    let at = ass_field_index(format, name)
+    if at >= 0 && at < fields.length() && fields[at].length() > 0 {
+      return (at, fields[at])
+    }
+  }
+  (-1, "")
+}
+
+///|
+fn ass_field_any(
+  fields : Array[String],
+  format : Array[String],
+  names : Array[String],
 ) -> String {
-  let at = ass_field_index(format, name)
-  if at >= 0 && at < fields.length() {
-    fields[at]
-  } else {
-    ""
-  }
+  ass_first_field(fields, format, names).1
 }
 
 ///|
-fn ass_field_int(
+/// A non-empty value that fails to parse is a data problem worth
+/// reporting, not silently defaulting: record it (naming the field as
+/// written in the `Format:` line) and use the fallback. Empty or
+/// absent fields use the fallback quietly.
+fn ass_numeric_issue(
+  issues : Array[String],
+  line_no : Int32,
+  label : String,
+  value : String,
+) -> Unit {
+  issues.push("line \{line_no}: invalid numeric value for \{label}: '\{value}'")
+}
+
+///|
+fn ass_checked_int(
   fields : Array[String],
   format : Array[String],
-  name : String,
+  names : Array[String],
   fallback : Int32,
+  line_no : Int32,
+  issues : Array[String],
 ) -> Int32 {
-  match parse_signed_int(ass_field(fields, format, name)) {
-    Some(v) => v
-    None => fallback
+  let (at, value) = ass_first_field(fields, format, names)
+  if at < 0 {
+    return fallback
+  }
+  match parse_signed_int(value) {
+    Some(parsed) => parsed
+    None => {
+      ass_numeric_issue(issues, line_no, format[at], value)
+      fallback
+    }
   }
 }
 
 ///|
-fn ass_field_x100(
+fn ass_checked_x100(
   fields : Array[String],
   format : Array[String],
-  name : String,
+  names : Array[String],
   fallback : Int32,
+  line_no : Int32,
+  issues : Array[String],
 ) -> Int32 {
-  match parse_decimal_x100(ass_field(fields, format, name)) {
-    Some(v) => v
-    None => fallback
+  let (at, value) = ass_first_field(fields, format, names)
+  if at < 0 {
+    return fallback
+  }
+  match parse_decimal_x100(value) {
+    Some(parsed) => parsed
+    None => {
+      ass_numeric_issue(issues, line_no, format[at], value)
+      fallback
+    }
   }
 }
 
 ///|
-fn ass_field_bool(
+/// Boolean style flag: ASS `-1`/`0` (any non-zero is true), plus the
+/// `true`/`false`/`yes`/`no` spellings some tools write. Anything
+/// else non-empty is reported and read as false.
+fn ass_checked_bool(
   fields : Array[String],
   format : Array[String],
-  name : String,
+  names : Array[String],
+  line_no : Int32,
+  issues : Array[String],
 ) -> Bool {
-  ass_field_int(fields, format, name, 0) != 0
+  let (at, value) = ass_first_field(fields, format, names)
+  if at < 0 {
+    return false
+  }
+  let lower = lower_ascii(value)
+  if lower == "true" || lower == "yes" {
+    true
+  } else if lower == "false" || lower == "no" {
+    false
+  } else {
+    match parse_signed_int(value) {
+      Some(parsed) => parsed != 0
+      None => {
+        ass_numeric_issue(issues, line_no, format[at], value)
+        false
+      }
+    }
+  }
+}
+
+///|
+/// Decimal colour value as `&H` plus eight uppercase hex digits,
+/// interpreting the value as an unsigned 32-bit `AABBGGRR` word (so
+/// SSA white `16777215` becomes `&H00FFFFFF` and `-1` becomes
+/// `&HFFFFFFFF`).
+fn ass_decimal_colour(value : Int32) -> String {
+  let digits = "0123456789ABCDEF".to_array()
+  let mut rest = value.to_int64()
+  if rest < (0).to_int64() {
+    rest += (2147483647).to_int64() * (2).to_int64() + (2).to_int64()
+  }
+  let reversed : Array[Int32] = []
+  for _ in 0..<8 {
+    reversed.push((rest % (16).to_int64()).to_int())
+    rest /= (16).to_int64()
+  }
+  let out = StringBuilder()
+  out.write_string("&H")
+  let mut i = 7
+  while i >= 0 {
+    out.write_char(digits[reversed[i]])
+    i -= 1
+  }
+  out.to_string()
+}
+
+///|
+/// True for `&H` followed by 1-8 hex digits and an optional trailing
+/// `&`, the colour spellings ASS/SSA actually use.
+fn ass_is_hex_colour(value : String) -> Bool {
+  let lower = lower_ascii(value)
+  if !lower.has_prefix("&h") {
+    return false
+  }
+  let chars = lower.to_array()
+  let mut hi = chars.length()
+  if hi > 2 && chars[hi - 1] == '&' {
+    hi -= 1
+  }
+  if hi - 2 < 1 || hi - 2 > 8 {
+    return false
+  }
+  for i in 2..<hi {
+    let c = chars[i]
+    if !c.is_ascii_digit() && !(c >= 'a' && c <= 'f') {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Colour field: `&H...` values are kept exactly as written, decimal
+/// values are normalised by `ass_decimal_colour`, empty/absent uses
+/// the fallback, and anything else is reported and kept verbatim so
+/// no information is lost.
+fn ass_checked_colour(
+  fields : Array[String],
+  format : Array[String],
+  names : Array[String],
+  fallback : String,
+  line_no : Int32,
+  issues : Array[String],
+) -> String {
+  let (at, value) = ass_first_field(fields, format, names)
+  if at < 0 {
+    return fallback
+  }
+  if ass_is_hex_colour(value) {
+    value
+  } else {
+    match parse_signed_int(value) {
+      Some(parsed) => ass_decimal_colour(parsed)
+      None => {
+        issues.push(
+          "line \{line_no}: invalid colour value for \{format[at]}: '\{value}'",
+        )
+        value
+      }
+    }
+  }
+}
+
+///|
+/// Vertical margin with `MarginB`/`MarginT` fallback: some ASS
+/// variants write bottom/top margins instead of `MarginV`. `MarginV`
+/// wins when present; otherwise the margin matching the row's
+/// alignment row is preferred (`prefer_top` for top-aligned styles,
+/// bottom otherwise, which is also the event-row default). A present
+/// but unparseable value is reported and the next candidate is tried.
+fn ass_margin_v(
+  fields : Array[String],
+  format : Array[String],
+  prefer_top : Bool,
+  fallback : Int32,
+  line_no : Int32,
+  issues : Array[String],
+) -> Int32 {
+  let names = if prefer_top {
+    ["marginv", "marginvertical", "margint", "marginb"]
+  } else {
+    ["marginv", "marginvertical", "marginb", "margint"]
+  }
+  for name in names {
+    let at = ass_field_index(format, name)
+    if at >= 0 && at < fields.length() && fields[at].length() > 0 {
+      match parse_signed_int(fields[at]) {
+        Some(parsed) => return parsed
+        None => ass_numeric_issue(issues, line_no, format[at], fields[at])
+      }
+    }
+  }
+  fallback
+}
+
+///|
+/// Event layer: the `Layer` field, or SSA's `Marked` field whose
+/// values look like `Marked=0`. Unparseable non-empty values are
+/// reported and read as layer 0.
+fn ass_layer_value(
+  fields : Array[String],
+  format : Array[String],
+  line_no : Int32,
+  issues : Array[String],
+) -> Int32 {
+  let (at, value) = ass_first_field(fields, format, ["layer", "marked"])
+  if at < 0 {
+    return 0
+  }
+  let chars = value.to_array()
+  let mut digits = value
+  for i in 0..<chars.length() {
+    if chars[i] == '=' {
+      digits = trim_text(chars_slice(chars, i + 1, chars.length()))
+      break
+    }
+  }
+  match parse_signed_int(digits) {
+    Some(parsed) => parsed
+    None => {
+      ass_numeric_issue(issues, line_no, format[at], value)
+      0
+    }
+  }
+}
+
+///|
+fn ass_default_style_format() -> Array[String] {
+  [
+    "Name", "Fontname", "Fontsize", "PrimaryColour", "SecondaryColour", "OutlineColour",
+    "BackColour", "Bold", "Italic", "Underline", "StrikeOut", "ScaleX", "ScaleY",
+    "Spacing", "Angle", "BorderStyle", "Outline", "Shadow", "Alignment", "MarginL",
+    "MarginR", "MarginV", "Encoding",
+  ]
+}
+
+///|
+/// The 18-field SSA `[V4 Styles]` order assumed when that section has
+/// no `Format:` line: no Underline/StrikeOut/Scale/Spacing/Angle, and
+/// `TertiaryColour` / `AlphaLevel` where ASS has outline/alpha bytes.
+fn ssa_default_style_format() -> Array[String] {
+  [
+    "Name", "Fontname", "Fontsize", "PrimaryColour", "SecondaryColour", "TertiaryColour",
+    "BackColour", "Bold", "Italic", "BorderStyle", "Outline", "Shadow", "Alignment",
+    "MarginL", "MarginR", "MarginV", "AlphaLevel", "Encoding",
+  ]
+}
+
+///|
+fn ass_default_event_format() -> Array[String] {
+  [
+    "Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect",
+    "Text",
+  ]
+}
+
+///|
+/// Drop blank lines at both edges of a raw section body; internal
+/// blank lines are content and stay.
+fn ass_trim_blank_edges(lines : Array[String]) -> Array[String] {
+  let mut lo = 0
+  while lo < lines.length() && trim_text(lines[lo]).length() == 0 {
+    lo += 1
+  }
+  let mut hi = lines.length()
+  while hi > lo && trim_text(lines[hi - 1]).length() == 0 {
+    hi -= 1
+  }
+  let out : Array[String] = []
+  for i in lo..<hi {
+    out.push(lines[i])
+  }
+  out
 }
 
 ///|
 fn parse_ass_style_row(
   fields : Array[String],
   format : Array[String],
+  is_ssa : Bool,
+  line_no : Int32,
+  issues : Array[String],
 ) -> AssStyle {
   let d = AssStyle::default()
-  let colour = fn(name : String, fallback : String) -> String {
-    let value = ass_field(fields, format, name)
-    if value.length() > 0 {
-      value
-    } else {
-      fallback
-    }
+  // Checked in row order so issues read top-to-bottom.
+  let font_name_value = ass_field_any(fields, format, ["fontname", "font"])
+  let font_size_x100 = ass_checked_x100(
+    fields,
+    format,
+    ["fontsize", "size"],
+    d.font_size_x100,
+    line_no,
+    issues,
+  )
+  let primary_colour = ass_checked_colour(
+    fields,
+    format,
+    ["primarycolour", "primarycolor"],
+    d.primary_colour,
+    line_no,
+    issues,
+  )
+  let secondary_colour = ass_checked_colour(
+    fields,
+    format,
+    ["secondarycolour", "secondarycolor"],
+    d.secondary_colour,
+    line_no,
+    issues,
+  )
+  let outline_colour = ass_checked_colour(
+    fields,
+    format,
+    ["outlinecolour", "outlinecolor", "tertiarycolour", "tertiarycolor"],
+    d.outline_colour,
+    line_no,
+    issues,
+  )
+  let back_colour = ass_checked_colour(
+    fields,
+    format,
+    ["backcolour", "backcolor", "backgroundcolour", "backgroundcolor"],
+    d.back_colour,
+    line_no,
+    issues,
+  )
+  let bold = ass_checked_bool(fields, format, ["bold"], line_no, issues)
+  let italic = ass_checked_bool(fields, format, ["italic"], line_no, issues)
+  let underline = ass_checked_bool(
+    fields,
+    format,
+    ["underline"],
+    line_no,
+    issues,
+  )
+  let strike_out = ass_checked_bool(
+    fields,
+    format,
+    ["strikeout", "strikethrough"],
+    line_no,
+    issues,
+  )
+  let scale_x_x100 = ass_checked_x100(
+    fields,
+    format,
+    ["scalex"],
+    d.scale_x_x100,
+    line_no,
+    issues,
+  )
+  let scale_y_x100 = ass_checked_x100(
+    fields,
+    format,
+    ["scaley"],
+    d.scale_y_x100,
+    line_no,
+    issues,
+  )
+  let spacing_x100 = ass_checked_x100(
+    fields,
+    format,
+    ["spacing"],
+    d.spacing_x100,
+    line_no,
+    issues,
+  )
+  let angle_x100 = ass_checked_x100(
+    fields,
+    format,
+    ["angle"],
+    d.angle_x100,
+    line_no,
+    issues,
+  )
+  let border_style = ass_checked_int(
+    fields,
+    format,
+    ["borderstyle"],
+    d.border_style,
+    line_no,
+    issues,
+  )
+  let outline_x100 = ass_checked_x100(
+    fields,
+    format,
+    ["outline", "outlinewidth"],
+    d.outline_x100,
+    line_no,
+    issues,
+  )
+  let shadow_x100 = ass_checked_x100(
+    fields,
+    format,
+    ["shadow", "shadowdepth"],
+    d.shadow_x100,
+    line_no,
+    issues,
+  )
+  let alignment_raw = ass_checked_int(
+    fields,
+    format,
+    ["alignment"],
+    d.alignment,
+    line_no,
+    issues,
+  )
+  let alignment = if is_ssa {
+    ssa_alignment_to_numpad(alignment_raw)
+  } else {
+    alignment_raw
   }
+  let margin_l = ass_checked_int(
+    fields,
+    format,
+    ["marginl", "marginleft"],
+    d.margin_l,
+    line_no,
+    issues,
+  )
+  let margin_r = ass_checked_int(
+    fields,
+    format,
+    ["marginr", "marginright"],
+    d.margin_r,
+    line_no,
+    issues,
+  )
+  let margin_v = ass_margin_v(
+    fields,
+    format,
+    alignment >= 7 && alignment <= 9,
+    d.margin_v,
+    line_no,
+    issues,
+  )
+  let encoding = ass_checked_int(
+    fields,
+    format,
+    ["encoding", "charset"],
+    d.encoding,
+    line_no,
+    issues,
+  )
   {
-    name: ass_field(fields, format, "name"),
-    font_name: colour("fontname", d.font_name),
-    font_size_x100: ass_field_x100(fields, format, "fontsize", d.font_size_x100),
-    primary_colour: colour("primarycolour", d.primary_colour),
-    secondary_colour: colour("secondarycolour", d.secondary_colour),
-    outline_colour: colour("outlinecolour", d.outline_colour),
-    back_colour: colour("backcolour", d.back_colour),
-    bold: ass_field_bool(fields, format, "bold"),
-    italic: ass_field_bool(fields, format, "italic"),
-    underline: ass_field_bool(fields, format, "underline"),
-    strike_out: ass_field_bool(fields, format, "strikeout"),
-    scale_x: ass_field_int(fields, format, "scalex", d.scale_x),
-    scale_y: ass_field_int(fields, format, "scaley", d.scale_y),
-    spacing_x100: ass_field_x100(fields, format, "spacing", d.spacing_x100),
-    angle_x100: ass_field_x100(fields, format, "angle", d.angle_x100),
-    border_style: ass_field_int(fields, format, "borderstyle", d.border_style),
-    outline_x100: ass_field_x100(fields, format, "outline", d.outline_x100),
-    shadow_x100: ass_field_x100(fields, format, "shadow", d.shadow_x100),
-    alignment: ass_field_int(fields, format, "alignment", d.alignment),
-    margin_l: ass_field_int(fields, format, "marginl", d.margin_l),
-    margin_r: ass_field_int(fields, format, "marginr", d.margin_r),
-    margin_v: ass_field_int(fields, format, "marginv", d.margin_v),
-    encoding: ass_field_int(fields, format, "encoding", d.encoding),
+    name: ass_field_any(fields, format, ["name"]),
+    font_name: if font_name_value.length() > 0 {
+      font_name_value
+    } else {
+      d.font_name
+    },
+    font_size_x100,
+    primary_colour,
+    secondary_colour,
+    outline_colour,
+    back_colour,
+    bold,
+    italic,
+    underline,
+    strike_out,
+    scale_x_x100,
+    scale_y_x100,
+    spacing_x100,
+    angle_x100,
+    border_style,
+    outline_x100,
+    shadow_x100,
+    alignment,
+    margin_l,
+    margin_r,
+    margin_v,
+    encoding,
   }
 }
 
 ///|
-/// Parse a full ASS/SSA document into script info, styles and events.
-/// Field order in both tables follows each section's `Format:` line
-/// (looked up by name, so reordered or SSA-era tables work); without a
-/// `Format:` line the standard ASS order is assumed. Malformed rows are
-/// reported in `issues` with line numbers instead of aborting.
+/// Parse a full ASS/SSA document into script info, styles, events and
+/// verbatim raw sections. Field order in both tables follows each
+/// section's `Format:` line (looked up by name, so reordered tables
+/// work; US spellings such as `PrimaryColor`, SSA's `TertiaryColour`
+/// and `Marked`, the event speaker alias `Actor`, and `MarginB` /
+/// `MarginT` in place of `MarginV` are recognised). Without a
+/// `Format:` line the standard ASS order is assumed, except in an SSA
+/// `[V4 Styles]` section, which assumes the 18-field SSA order and
+/// converts SSA alignment codes to numpad positions. `[V4++ Styles]`
+/// is read like `[V4+ Styles]`, and section headers tolerate trailing
+/// comments (`[Events] ;comment`).
+///
+/// Nothing is silently dropped: `[Fonts]`, `[Graphics]`, Aegisub and
+/// unknown sections (and any preamble before the first header) are
+/// kept verbatim in `extra_sections`, unusable style-section lines in
+/// `other_styles`, and malformed Dialogue/Comment rows in
+/// `other_events`, each with an entry in `issues`. The one exception
+/// is an events `Format:` with no `Text` field: its Dialogue/Comment
+/// rows cannot be interpreted at all, so they are reported once at
+/// the `Format:` line and not preserved. Non-empty numeric values
+/// that fail to parse are likewise reported in `issues` and replaced
+/// by their defaults; empty fields default quietly.
 pub fn parse_ass_document(source : String) -> AssDocument {
-  let lines = split_lines(source)
+  let raw_lines = split_raw_lines(source)
   let mut title = ""
   let mut play_res_x = 0
   let mut play_res_y = 0
   let script_info : Array[String] = []
   let styles : Array[AssStyle] = []
+  let other_styles : Array[String] = []
   let events : Array[AssEvent] = []
   let other_events : Array[String] = []
+  let extra_sections : Array[AssRawSection] = []
   let issues : Array[String] = []
-  let mut style_format : Array[String] = [
-    "Name", "Fontname", "Fontsize", "PrimaryColour", "SecondaryColour", "OutlineColour",
-    "BackColour", "Bold", "Italic", "Underline", "StrikeOut", "ScaleX", "ScaleY",
-    "Spacing", "Angle", "BorderStyle", "Outline", "Shadow", "Alignment", "MarginL",
-    "MarginR", "MarginV", "Encoding",
-  ]
-  let mut event_format : Array[String] = [
-    "Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect",
-    "Text",
-  ]
-  let mut section = ""
-  for line_no in 0..<lines.length() {
-    let line = lines[line_no]
-    if line.has_prefix("[") {
-      section = lower_ascii(line)
+  let mut style_format = ass_default_style_format()
+  let mut style_format_broken = false
+  let mut styles_is_ssa = false
+  let mut event_format = ass_default_event_format()
+  // "preamble" | "script" | "styles" | "events" | "extra"
+  let mut section = "preamble"
+  let mut seen_events = false
+  let mut extra_name = ""
+  let mut extra_lines : Array[String] = []
+  let mut extra_after_events = false
+  for line_no in 0..<raw_lines.length() {
+    let raw_line = raw_lines[line_no]
+    let line = trim_text(raw_line)
+    let header_name = match ass_section_name(line) {
+      Some(name) => name
+      None => ""
+    }
+    // Inside [Fonts]/[Graphics] a bracketed line such as `[FOO]` is
+    // embedded data, not a header; only recognised sections end them.
+    let extra_normalized = normalize_ass_section_name(extra_name)
+    let in_binary_section = section == "extra" &&
+      (extra_normalized == "fonts" || extra_normalized == "graphics")
+    let is_header = header_name.length() > 0 &&
+      (
+        !in_binary_section ||
+        ass_is_recognised_section(normalize_ass_section_name(header_name))
+      )
+    if is_header {
+      if section == "extra" || section == "preamble" {
+        let body = ass_trim_blank_edges(extra_lines)
+        // Named sections are kept even when empty; a preamble is
+        // kept only when it has content.
+        if section == "extra" || body.length() > 0 {
+          extra_sections.push({
+            name: extra_name,
+            lines: body,
+            after_events: extra_after_events,
+          })
+        }
+      }
+      let normalized = normalize_ass_section_name(header_name)
+      if normalized == "scriptinfo" {
+        section = "script"
+      } else if normalized == "v4styles" {
+        section = "styles"
+        styles_is_ssa = true
+        style_format = ssa_default_style_format()
+        style_format_broken = false
+      } else if normalized == "v4+styles" || normalized == "v4++styles" {
+        section = "styles"
+        styles_is_ssa = false
+        style_format = ass_default_style_format()
+        style_format_broken = false
+      } else if normalized == "events" {
+        section = "events"
+        seen_events = true
+        event_format = ass_default_event_format()
+      } else {
+        section = "extra"
+        extra_name = header_name
+        extra_lines = []
+        extra_after_events = seen_events
+      }
+      continue
+    }
+    if section == "preamble" || section == "extra" {
+      extra_lines.push(raw_line)
       continue
     }
     if line.length() == 0 {
       continue
     }
-    if section == "[script info]" {
+    if section == "script" {
       // `Key: value` pairs; the value may itself contain colons.
       let chars = line.to_array()
       let mut colon = -1
@@ -870,19 +1428,33 @@ pub fn parse_ass_document(source : String) -> AssDocument {
         }
       }
       if colon > 0 {
-        let key = lower_ascii(trim_text(chars_slice(chars, 0, colon)))
+        let key = normalize_ass_field_name(
+          trim_text(chars_slice(chars, 0, colon)),
+        )
         let value = trim_text(chars_slice(chars, colon + 1, chars.length()))
         if key == "title" {
           title = value
-        } else if key == "playresx" {
-          play_res_x = match parse_signed_int(value) {
-            Some(v) => v
-            None => 0
-          }
-        } else if key == "playresy" {
-          play_res_y = match parse_signed_int(value) {
-            Some(v) => v
-            None => 0
+        } else if key == "playresx" || key == "playresy" {
+          match parse_signed_int(value) {
+            Some(parsed) =>
+              if key == "playresx" {
+                play_res_x = parsed
+              } else {
+                play_res_y = parsed
+              }
+            None =>
+              if value.length() > 0 {
+                ass_numeric_issue(
+                  issues,
+                  line_no + 1,
+                  if key == "playresx" {
+                    "PlayResX"
+                  } else {
+                    "PlayResY"
+                  },
+                  value,
+                )
+              }
           }
         } else if key != "scripttype" {
           script_info.push(line)
@@ -891,32 +1463,60 @@ pub fn parse_ass_document(source : String) -> AssDocument {
         // Comment (`;...`) or free-form script-info line: keep verbatim.
         script_info.push(line)
       }
-    } else if section == "[v4+ styles]" || section == "[v4 styles]" {
+    } else if section == "styles" {
       if starts_with_ci(line, "Format:") {
-        style_format = line[7:]
+        let parsed_format = line[7:]
           .to_owned()
           .split(",")
           .to_array()
           .map(f => trim_text(f.to_owned()))
-      } else if starts_with_ci(line, "Style:") {
-        let body = chars_slice(line.to_array(), 6, line.to_array().length())
-        match split_ass_fields(body, style_format, style_format.length() - 1) {
-          Some(fields) => styles.push(parse_ass_style_row(fields, style_format))
-          None =>
-            issues.push(
-              "line \{line_no + 1}: Style has too few fields for the Format",
-            )
+        if ass_field_index(parsed_format, "name") < 0 {
+          issues.push("line \{line_no + 1}: styles Format must include Name")
+          style_format_broken = true
+        } else {
+          style_format = parsed_format
+          style_format_broken = false
         }
+      } else if starts_with_ci(line, "Style:") {
+        if style_format_broken {
+          // No usable field order: preserve the row verbatim; the
+          // Format line already carries the diagnostic.
+          other_styles.push(line)
+        } else {
+          let body = chars_slice(line.to_array(), 6, line.to_array().length())
+          match
+            split_ass_fields(body, style_format, style_format.length() - 1) {
+            Some(fields) =>
+              styles.push(
+                parse_ass_style_row(
+                  fields,
+                  style_format,
+                  styles_is_ssa,
+                  line_no + 1,
+                  issues,
+                ),
+              )
+            None => {
+              issues.push(
+                "line \{line_no + 1}: Style has too few fields for the Format",
+              )
+              other_styles.push(line)
+            }
+          }
+        }
+      } else {
+        // Comments and any other style-section line: verbatim.
+        other_styles.push(line)
       }
-    } else if section == "[events]" {
+    } else if section == "events" {
       if starts_with_ci(line, "Format:") {
         event_format = line[7:]
           .to_owned()
           .split(",")
           .to_array()
           .map(f => trim_text(f.to_owned()))
-        if ass_field_index(event_format, "start") < 0 ||
-          ass_field_index(event_format, "end") < 0 ||
+        if ass_field_index_any(event_format, ["start", "starttime"]) < 0 ||
+          ass_field_index_any(event_format, ["end", "endtime"]) < 0 ||
           ass_field_index(event_format, "text") < 0 {
           issues.push(
             "line \{line_no + 1}: events Format must include Start, End and Text",
@@ -933,52 +1533,102 @@ pub fn parse_ass_document(source : String) -> AssDocument {
         )
         let text_at = ass_field_index(event_format, "text")
         if text_at < 0 {
+          // Format without Text: reported at the Format line; rows
+          // are not preserved (see the function documentation).
           continue
         }
         match split_ass_fields(body, event_format, text_at) {
-          None =>
+          None => {
             issues.push(
               "line \{line_no + 1}: event has too few fields for the Format",
             )
+            other_events.push(line)
+          }
           Some(fields) => {
             let start = parse_ass_timestamp(
-              ass_field(fields, event_format, "start"),
+              ass_field_any(fields, event_format, ["start", "starttime"]),
             )
             let end = parse_ass_timestamp(
-              ass_field(fields, event_format, "end"),
+              ass_field_any(fields, event_format, ["end", "endtime"]),
             )
             match (start, end) {
               (Some(start_ms), Some(end_ms)) => {
+                let layer = ass_layer_value(
+                  fields,
+                  event_format,
+                  line_no + 1,
+                  issues,
+                )
+                let margin_l = ass_checked_int(
+                  fields,
+                  event_format,
+                  ["marginl", "marginleft"],
+                  0,
+                  line_no + 1,
+                  issues,
+                )
+                let margin_r = ass_checked_int(
+                  fields,
+                  event_format,
+                  ["marginr", "marginright"],
+                  0,
+                  line_no + 1,
+                  issues,
+                )
+                let margin_v = ass_margin_v(
+                  fields,
+                  event_format,
+                  false,
+                  0,
+                  line_no + 1,
+                  issues,
+                )
                 let raw_text = fields[text_at]
                 events.push({
                   index: events.length() + 1,
-                  layer: ass_field_int(fields, event_format, "layer", 0),
+                  layer,
                   start_ms,
                   end_ms,
-                  style: ass_field(fields, event_format, "style"),
-                  name: ass_field(fields, event_format, "name"),
-                  margin_l: ass_field_int(fields, event_format, "marginl", 0),
-                  margin_r: ass_field_int(fields, event_format, "marginr", 0),
-                  margin_v: ass_field_int(fields, event_format, "marginv", 0),
-                  effect: ass_field(fields, event_format, "effect"),
+                  style: ass_field_any(fields, event_format, [
+                    "style", "stylename",
+                  ]),
+                  name: ass_field_any(fields, event_format, [
+                    "name", "actor", "speaker",
+                  ]),
+                  margin_l,
+                  margin_r,
+                  margin_v,
+                  effect: ass_field_any(fields, event_format, ["effect"]),
                   raw_text,
                   text: clean_ass_text(raw_text),
                   overrides: parse_ass_overrides(raw_text),
                   is_comment,
                 })
               }
-              _ =>
+              _ => {
                 issues.push(
                   "line \{line_no + 1}: event has invalid Start/End time",
                 )
+                other_events.push(line)
+              }
             }
           }
         }
-      } else if !starts_with_ci(line, "Format:") {
+      } else {
         // Picture:/Sound:/Movie:/Command: and any other event row:
         // preserved verbatim so a document round-trip loses nothing.
         other_events.push(line)
       }
+    }
+  }
+  if section == "extra" || section == "preamble" {
+    let body = ass_trim_blank_edges(extra_lines)
+    if section == "extra" || body.length() > 0 {
+      extra_sections.push({
+        name: extra_name,
+        lines: body,
+        after_events: extra_after_events,
+      })
     }
   }
   {
@@ -987,8 +1637,10 @@ pub fn parse_ass_document(source : String) -> AssDocument {
     play_res_y,
     script_info,
     styles,
+    other_styles,
     events,
     other_events,
+    extra_sections,
     issues,
   }
 }
@@ -1041,9 +1693,9 @@ pub fn format_ass_style(style : AssStyle) -> String {
   "," +
   flag(style.strike_out) +
   "," +
-  style.scale_x.to_string() +
+  format_x100(style.scale_x_x100) +
   "," +
-  style.scale_y.to_string() +
+  format_x100(style.scale_y_x100) +
   "," +
   format_x100(style.spacing_x100) +
   "," +

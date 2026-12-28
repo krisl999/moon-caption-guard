@@ -133,10 +133,13 @@ pub(all) struct AssDocument {
   play_res_y : Int32
   script_info : Array[String]
   styles : Array[AssStyle]
+  other_styles : Array[String]
   events : Array[AssEvent]
   other_events : Array[String]
+  extra_sections : Array[AssRawSection]
   issues : Array[String]
 }
+pub fn AssDocument::default() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct AssEvent {
@@ -164,6 +167,13 @@ pub(all) struct AssOverride {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct AssRawSection {
+  name : String
+  lines : Array[String]
+  after_events : Bool
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct AssStyle {
   name : String
   font_name : String
@@ -176,8 +186,8 @@ pub(all) struct AssStyle {
   italic : Bool
   underline : Bool
   strike_out : Bool
-  scale_x : Int32
-  scale_y : Int32
+  scale_x_x100 : Int32
+  scale_y_x100 : Int32
   spacing_x100 : Int32
   angle_x100 : Int32
   border_style : Int32

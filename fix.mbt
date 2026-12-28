@@ -1,29 +1,49 @@
 ///|
-/// Shift every cue by `delta_ms` (negative shifts earlier). Cues are clamped
-/// to start at 0 and keep their original duration.
+/// Shift every cue by `delta_ms` (negative shifts earlier). Starts
+/// clamp at 0 and at the latest value that keeps the end
+/// representable, preserving the original duration whenever it fits
+/// -- including negative durations, where the ceiling minus a
+/// negative duration exceeds Int32 and used to wrap the shifted
+/// start negative. Saturation never wraps; a duration wider than
+/// the whole representable range saturates the end instead.
 pub fn shift(cues : Array[Cue], delta_ms : Int32) -> Array[Cue] {
+  let ceiling = (2147483647).to_int64()
+  let floor = -(2147483647).to_int64() - 1
   let out : Array[Cue] = []
   for cue in cues {
-    let duration = cue.end_ms - cue.start_ms
-    // Int64 arithmetic + clamping: a huge delta must saturate, not wrap
-    // Int32 and silently land at 0.
-    let shifted = cue.start_ms.to_int64() + delta_ms.to_int64()
-    let max_start = (2147483647).to_int64() - duration.to_int64()
-    let start = if shifted < 0 {
-      0
-    } else if shifted > max_start {
-      if max_start < 0 {
-        0
-      } else {
-        max_start.to_int()
-      }
+    // Int64 throughout: end - start alone can exceed Int32, and the
+    // ceiling minus a negative duration exceeds Int32 too -- clamping
+    // against that in Int32 used to wrap the start negative.
+    let duration = cue.end_ms.to_int64() - cue.start_ms.to_int64()
+    let desired = cue.start_ms.to_int64() + delta_ms.to_int64()
+    // Latest start that keeps the end representable; never below 0
+    // (a duration wider than the whole range saturates the end).
+    let mut hi = ceiling - duration
+    if hi > ceiling {
+      hi = ceiling
+    }
+    if hi < (0).to_int64() {
+      hi = (0).to_int64()
+    }
+    let start = if desired < (0).to_int64() {
+      (0).to_int64()
+    } else if desired > hi {
+      hi
     } else {
-      shifted.to_int()
+      desired
+    }
+    let end64 = start + duration
+    let end = if end64 < floor {
+      floor
+    } else if end64 > ceiling {
+      ceiling
+    } else {
+      end64
     }
     out.push({
       index: cue.index,
-      start_ms: start,
-      end_ms: start + duration,
+      start_ms: start.to_int(),
+      end_ms: end.to_int(),
       text: cue.text,
     })
   }
@@ -68,7 +88,9 @@ fn cue_before(a : Cue, b : Cue) -> Bool {
 ///
 /// After fixing, `validate` reports no `overlap`, `gap_too_small`,
 /// `non_positive_duration`, `duration_too_short` or `out_of_order`
-/// diagnostics for the result.
+/// diagnostics for the result -- unless a repair saturates at the
+/// Int32 millisecond ceiling (2147483647ms), which is reported in
+/// `changes` instead of silently truncating.
 pub fn auto_fix_with_report(
   cues : Array[Cue],
   options~ : QcOptions = QcOptions::default(),
@@ -111,7 +133,7 @@ pub fn auto_fix_with_report(
     }
     if end - start < min_duration.to_int64() {
       changes.push(
-        "cue \{cue.index}: duration extended from \{(end - start).to_int()}ms to \{min_duration}ms",
+        "cue \{cue.index}: duration extended from \{end - start}ms to \{min_duration}ms",
       )
       end = start + min_duration.to_int64()
     }
@@ -121,18 +143,28 @@ pub fn auto_fix_with_report(
       if start < earliest {
         let shift_by = earliest - start
         changes.push(
-          "cue \{cue.index}: shifted later by \{shift_by.to_int()}ms to clear previous cue and keep \{min_gap}ms gap",
+          "cue \{cue.index}: shifted later by \{shift_by}ms to clear previous cue and keep \{min_gap}ms gap",
         )
         start += shift_by
         end += shift_by
       }
     }
     // Saturate into the representable range keeping end > start.
+    // Saturation is reported, never silent: at the ceiling the
+    // repair above may not fully hold (the cue can end up shorter
+    // than min_duration, or pulled back into the previous cue), and
+    // the change log must say so instead of claiming a clean fix.
     let ceiling = (2147483647).to_int64()
     if end > ceiling {
+      changes.push(
+        "cue \{cue.index}: end saturated at \{ceiling}ms (repair wanted \{end}ms, past the representable range); duration/gap may still violate the limits",
+      )
       end = ceiling
     }
     if start >= end {
+      changes.push(
+        "cue \{cue.index}: start pulled back from \{start}ms to \{end - 1}ms at the representable ceiling to keep a positive duration; it may still overlap the previous cue",
+      )
       start = end - 1
     }
     out.push({
@@ -157,9 +189,10 @@ pub fn auto_fix(
 
 ///|
 fn is_break_char(c : Char) -> Bool {
-  // Preferred wrap points: spaces (break before the next word) and
-  // sentence punctuation (break right after it, the usual CJK rule).
-  c == ' ' ||
+  // Preferred wrap points: spaces (break before the next word,
+  // including U+3000 ideographic space) and sentence punctuation
+  // (break right after it, the usual CJK rule).
+  is_qc_space(c) ||
   c == '，' ||
   c == '。' ||
   c == '！' ||
@@ -173,6 +206,26 @@ fn is_break_char(c : Char) -> Bool {
   c == '?' ||
   c == ';' ||
   c == ':'
+}
+
+///|
+/// `trim_text` plus the Unicode spaces `is_qc_space` knows, so a
+/// wrapped segment never starts or ends with e.g. U+3000.
+fn trim_qc_space(s : String) -> String {
+  let chars = s.to_array()
+  let mut lo = 0
+  let mut hi = chars.length()
+  while lo < hi && is_qc_space(chars[lo]) {
+    lo += 1
+  }
+  while hi > lo && is_qc_space(chars[hi - 1]) {
+    hi -= 1
+  }
+  if lo >= hi {
+    ""
+  } else {
+    chars_slice(chars, lo, hi)
+  }
 }
 
 ///|
@@ -195,7 +248,7 @@ fn wrap_one_line(line : String, max_chars : Int32) -> Array[String] {
   let mut prev_cp = -1
   let mut count = 0
   for c in chars {
-    if is_space(c) {
+    if is_qc_space(c) {
       prev_zwj = false
       ri_pending = false
       prev_cp = -1
@@ -228,7 +281,7 @@ fn wrap_one_line(line : String, max_chars : Int32) -> Array[String] {
   let out : Array[String] = []
   let mut start = 0
   while start < n {
-    while start < n && chars[start] == ' ' {
+    while start < n && is_qc_space(chars[start]) {
       start += 1
     }
     if start >= n {
@@ -246,7 +299,7 @@ fn wrap_one_line(line : String, max_chars : Int32) -> Array[String] {
       end = start + 1
     }
     if end >= n {
-      out.push(trim_text(chars_slice(chars, start, n)))
+      out.push(trim_qc_space(chars_slice(chars, start, n)))
       break
     }
     // Prefer the last break opportunity inside the window, but not so
@@ -257,7 +310,7 @@ fn wrap_one_line(line : String, max_chars : Int32) -> Array[String] {
     while probe > start {
       if is_break_char(chars[probe]) &&
         (prefix[probe + 1] - prefix[start]) * 2 >= max_chars {
-        cut = if chars[probe] == ' ' { probe } else { probe + 1 }
+        cut = if is_qc_space(chars[probe]) { probe } else { probe + 1 }
         break
       }
       probe -= 1
@@ -283,11 +336,11 @@ fn wrap_one_line(line : String, max_chars : Int32) -> Array[String] {
     // would count one more standalone than the prefix difference.
     while cut > start + 1 &&
           cut < n &&
-          !is_space(chars[cut]) &&
+          !is_qc_space(chars[cut]) &&
           prefix[cut + 1] == prefix[cut] {
       cut -= 1
     }
-    out.push(trim_text(chars_slice(chars, start, cut)))
+    out.push(trim_qc_space(chars_slice(chars, start, cut)))
     start = cut
   }
   out
@@ -344,10 +397,14 @@ pub fn wrap_lines(
 /// `options.max_chars_per_second`, the end time is pushed later until
 /// the speed fits, but never past the next cue's start minus
 /// `options.min_gap_ms` and never beyond `options.max_duration_ms` on
-/// screen. Start times and text are untouched, so the timeline never
-/// drifts; a cue that still cannot fit is extended to its limit and
-/// the shortfall is reported instead of hidden. Cues are processed in
-/// the order given (run `auto_fix` first for unsorted input).
+/// screen. "Next" is chronological, not input order: the limit comes
+/// from the earliest start that is later than this cue's start,
+/// wherever it sits in the list, so unsorted input can neither hide
+/// a sooner cue further down the list (extending into it) nor block
+/// extension behind an earlier cue that happens to follow in the
+/// list. Start times, text and cue order are untouched, so the
+/// timeline never drifts; a cue that still cannot fit is extended to
+/// its limit and the shortfall is reported instead of hidden.
 pub fn extend_for_reading_speed(
   cues : Array[Cue],
   options~ : QcOptions = QcOptions::default(),
@@ -358,51 +415,66 @@ pub fn extend_for_reading_speed(
     options.max_chars_per_second
   }
   let min_gap = if options.min_gap_ms < 0 { 0 } else { options.min_gap_ms }
+  // All starts in chronological order, for binary search of the
+  // earliest start later than a given cue's.
+  let sorted_starts : Array[Int32] = []
+  for pos in cue_order_by_start(cues) {
+    sorted_starts.push(cues[pos].start_ms)
+  }
+  let ceiling = (2147483647).to_int64()
   let changes : Array[String] = []
   let out : Array[Cue] = []
   for i in 0..<cues.length() {
     let cue = cues[i]
-    let duration = cue.end_ms - cue.start_ms
+    let duration = cue.end_ms.to_int64() - cue.start_ms.to_int64()
     let chars = visible_char_count(cue.text)
     // Smallest duration whose reading speed fits: ceil(chars*1000/cps),
-    // computed in Int64 and capped so huge texts cannot wrap.
-    let needed64 = (chars.to_int64() * 1000 + max_cps.to_int64() - 1) /
+    // in Int64 so huge texts cannot wrap the requirement.
+    let needed = (chars.to_int64() * 1000 + max_cps.to_int64() - 1) /
       max_cps.to_int64()
-    let needed = if needed64 > (2147483647).to_int64() {
-      2147483647
-    } else {
-      needed64.to_int()
-    }
     let mut end = cue.end_ms
     if needed > duration && chars > 0 {
-      let mut limit = cue.start_ms + options.max_duration_ms
-      if i + 1 < cues.length() {
-        let gap_limit = cues[i + 1].start_ms - min_gap
+      // Int64 limits: start + max_duration can exceed Int32.
+      let mut limit = cue.start_ms.to_int64() +
+        options.max_duration_ms.to_int64()
+      // Earliest start strictly later than this cue's (binary search
+      // for the first sorted start > cue.start_ms).
+      let mut lo = 0
+      let mut hi = sorted_starts.length()
+      while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if sorted_starts[mid] <= cue.start_ms {
+          lo = mid + 1
+        } else {
+          hi = mid
+        }
+      }
+      if lo < sorted_starts.length() {
+        let gap_limit = sorted_starts[lo].to_int64() - min_gap.to_int64()
         if gap_limit < limit {
           limit = gap_limit
         }
       }
+      if limit > ceiling {
+        limit = ceiling
+      }
       // Never shorten: a cue already past max_duration (or already
       // overlapping the next cue) keeps its end; extending is the only
       // move this function makes.
-      if limit < cue.end_ms {
-        limit = cue.end_ms
+      if limit < cue.end_ms.to_int64() {
+        limit = cue.end_ms.to_int64()
       }
-      let target64 = cue.start_ms.to_int64() + needed.to_int64()
-      let target = if target64 > (2147483647).to_int64() {
-        2147483647
-      } else {
-        target64.to_int()
-      }
-      end = if target < limit { target } else { limit }
+      let target = cue.start_ms.to_int64() + needed
+      let new_end = if target < limit { target } else { limit }
+      end = new_end.to_int()
       if end > cue.end_ms {
         changes.push(
-          "cue \{cue.index}: extended by \{end - cue.end_ms}ms for reading speed (\{chars} chars needs \{needed}ms at \{max_cps} chars/sec)",
+          "cue \{cue.index}: extended by \{end.to_int64() - cue.end_ms.to_int64()}ms for reading speed (\{chars} chars needs \{needed}ms at \{max_cps} chars/sec)",
         )
       }
-      if end < target {
+      if new_end < target {
         changes.push(
-          "cue \{cue.index}: still too fast at the limit (\{end - cue.start_ms}ms of \{needed}ms needed); shorten the text or move the next cue",
+          "cue \{cue.index}: still too fast at the limit (\{new_end - cue.start_ms.to_int64()}ms of \{needed}ms needed); shorten the text or move the next cue",
         )
       }
     }
@@ -421,8 +493,11 @@ pub fn extend_for_reading_speed(
 /// conversion (e.g. subtitles timed for 23.976fps shown on 25fps
 /// video: `scale_timing(cues, 23976, 25000)`). Results round to the
 /// nearest millisecond and clamp at zero; a cue with positive duration
-/// keeps at least 1ms. A non-positive numerator or denominator returns
-/// the input unchanged.
+/// keeps at least 1ms. Results past the Int32 millisecond ceiling
+/// saturate at 2147483647 instead of wrapping (both endpoints can
+/// land on the ceiling, collapsing the duration to the 1ms minimum
+/// above). A non-positive numerator or denominator returns the input
+/// unchanged.
 pub fn scale_timing(
   cues : Array[Cue],
   numerator : Int32,
@@ -476,8 +551,10 @@ pub fn strip_markup(cues : Array[Cue]) -> FixOutcome {
   for cue in cues {
     let kept : Array[String] = []
     for line in split_lines(visible_text(cue.text)) {
-      if line.length() > 0 {
-        kept.push(line)
+      // Drop lines left with no visible characters (empty,
+      // whitespace-only including U+3000/&nbsp;, or markup-only).
+      if visible_char_count(line) > 0 {
+        kept.push(trim_qc_space(line))
       }
     }
     let text = join_lines(kept)

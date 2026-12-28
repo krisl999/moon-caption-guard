@@ -53,6 +53,37 @@ fn split_lines(s : String) -> Array[String] {
 }
 
 ///|
+/// Split into lines without trimming them: line endings are normalised
+/// (LF / CRLF / lone CR) and one leading BOM is dropped, but every
+/// other character, blank lines included, is kept verbatim. The ASS
+/// document parser uses this so raw sections (`[Fonts]`, `[Graphics]`,
+/// unknown sections) survive exactly as written.
+fn split_raw_lines(s : String) -> Array[String] {
+  let out : Array[String] = []
+  let chars = s.to_array()
+  let mut current = StringBuilder()
+  let mut i = 0
+  if chars.length() > 0 && chars[0].to_int() == 0xFEFF {
+    i = 1
+  }
+  while i < chars.length() {
+    let c = chars[i]
+    if c == '\n' || c == '\r' {
+      out.push(current.to_string())
+      current = StringBuilder()
+      if c == '\r' && i + 1 < chars.length() && chars[i + 1] == '\n' {
+        i += 1 // CRLF is a single break
+      }
+    } else {
+      current.write_char(c)
+    }
+    i += 1
+  }
+  out.push(current.to_string())
+  out
+}
+
+///|
 fn parse_uint(s : String) -> Int32? {
   let text = trim_text(s)
   if text.length() == 0 {
@@ -245,32 +276,40 @@ fn join_lines(lines : Array[String]) -> String {
 
 ///|
 /// ASS routing must not trigger on subtitle *text*: an `[Events]` line
-/// inside an SRT/VTT cue (a tutorial about ASS, say) is content. Only
-/// section headers seen before any timing line / WEBVTT header count,
-/// which is where a real ASS document puts them.
+/// inside an SRT/VTT cue (a tutorial about ASS, say) is content. A
+/// timing line / WEBVTT header seen before any ASS marker vetoes ASS
+/// routing; once a marker has appeared the document has identified
+/// itself, and a later `-->` (inside a `Title:` or `Dialogue:` line)
+/// no longer vetoes it. This mirrors `detect_format` exactly, so
+/// detection and parsing never disagree about ASS.
 fn looks_like_ass(lines : Array[String]) -> Bool {
   let mut has_events = false
   let mut has_script_info = false
   let mut has_dialogue = false
+  let mut vetoed = false
   for line in lines {
-    if line.length() == 0 {
+    if line.length() == 0 || vetoed {
       continue
     }
-    if line.has_prefix("WEBVTT") || find_arrow(line) >= 0 {
-      return false
+    if find_arrow(line) >= 0 || is_webvtt_header(line) {
+      if !has_events && !has_script_info && !has_dialogue {
+        vetoed = true
+      }
+      continue
     }
-    let lower = lower_ascii(line)
-    if lower == "[events]" ||
-      lower.has_prefix("[events] ") ||
-      lower.has_prefix("[events];") {
+    let section = match ass_section_name(line) {
+      Some(name) => normalize_ass_section_name(name)
+      None => ""
+    }
+    if section == "events" {
       has_events = true
-    } else if lower == "[script info]" {
+    } else if section == "scriptinfo" {
       has_script_info = true
-    } else if lower.has_prefix("dialogue:") {
+    } else if lower_ascii(line).has_prefix("dialogue:") {
       has_dialogue = true
     }
   }
-  has_events || (has_script_info && has_dialogue)
+  !vetoed && (has_events || (has_script_info && has_dialogue))
 }
 
 ///|
@@ -384,6 +423,83 @@ fn starts_with_ci(line : String, prefix : String) -> Bool {
 }
 
 ///|
+/// Section name with case and spacing removed, for comparison:
+/// `"Script Info"` and `"script  info"` both become `"scriptinfo"`,
+/// `"V4++ Styles"` becomes `"v4++styles"`.
+fn normalize_ass_section_name(name : String) -> String {
+  let out = StringBuilder()
+  for c in lower_ascii(name).to_array() {
+    if c != ' ' && c != '\t' {
+      out.write_char(c)
+    }
+  }
+  out.to_string()
+}
+
+///|
+/// Sections this package recognises by name. Inside `[Fonts]` /
+/// `[Graphics]` only these headers end the section: embedded font and
+/// picture data is uuencoded text whose lines can look like `[FOO]`,
+/// and such a data line must not be mistaken for a new section. (The
+/// price is that an *unknown* section placed directly after Fonts or
+/// Graphics is read as more embedded data.)
+fn ass_is_recognised_section(normalized : String) -> Bool {
+  match normalized {
+    "scriptinfo"
+    | "v4styles"
+    | "v4+styles"
+    | "v4++styles"
+    | "events"
+    | "fonts"
+    | "graphics"
+    | "aegisubprojectgarbage"
+    | "aegisubextradata" => true
+    _ => false
+  }
+}
+
+///|
+/// The name inside an ASS section header line, as written (trimmed,
+/// brackets removed), or `None` when the line is not a header.
+/// Tolerates spacing inside the brackets (`[ Events ]`) and a trailing
+/// comment (`[Events] ;comment`, `[Events];comment`); for recognised
+/// section names any trailing text is tolerated, while an unknown
+/// `[Foo] bar` line is not a header, so bracketed subtitle text is
+/// kept as content rather than inventing a section.
+fn ass_section_name(line : String) -> String? {
+  let text = trim_text(line)
+  let chars = text.to_array()
+  if chars.length() < 3 || chars[0] != '[' {
+    return None
+  }
+  let mut close = -1
+  for i in 1..<chars.length() {
+    if chars[i] == '[' {
+      return None
+    }
+    if chars[i] == ']' {
+      close = i
+      break
+    }
+  }
+  if close <= 1 {
+    return None
+  }
+  let name = trim_text(chars_slice(chars, 1, close))
+  if name.length() == 0 {
+    return None
+  }
+  let rest = trim_text(chars_slice(chars, close + 1, chars.length()))
+  if rest.length() == 0 ||
+    rest.has_prefix(";") ||
+    ass_is_recognised_section(normalize_ass_section_name(name)) {
+    Some(name)
+  } else {
+    None
+  }
+}
+
+///|
 /// Parse an ASS/SSA timestamp such as `0:01:02.50` (hours, minutes,
 /// seconds, centiseconds) into milliseconds. Returns `None` for malformed
 /// input.
@@ -473,10 +589,40 @@ fn split_ass_fields(
 }
 
 ///|
+
+///|
+/// Format field names compare case-insensitively with spaces,
+/// underscores and hyphens removed, so `Margin L`, `margin_l` and
+/// `MarginL` are the same field.
+fn normalize_ass_field_name(name : String) -> String {
+  let out = StringBuilder()
+  for c in lower_ascii(name).to_array() {
+    if c != ' ' && c != '\t' && c != '_' && c != '-' {
+      out.write_char(c)
+    }
+  }
+  out.to_string()
+}
+
+///|
 fn ass_field_index(format : Array[String], name : String) -> Int32 {
+  let wanted = normalize_ass_field_name(name)
   for i in 0..<format.length() {
-    if lower_ascii(format[i]) == name {
+    if normalize_ass_field_name(format[i]) == wanted {
       return i
+    }
+  }
+  -1
+}
+
+///|
+/// First of `names` (in priority order) present in `format`, for field
+/// aliases such as `Name`/`Actor` or `PrimaryColour`/`PrimaryColor`.
+fn ass_field_index_any(format : Array[String], names : Array[String]) -> Int32 {
+  for name in names {
+    let at = ass_field_index(format, name)
+    if at >= 0 {
+      return at
     }
   }
   -1
@@ -500,11 +646,10 @@ pub fn parse_ass(source : String) -> ParseOutcome {
   let issues : Array[String] = []
   let mut has_events_section = false
   for line in lines {
-    let lower = lower_ascii(line)
-    if lower == "[events]" ||
-      lower.has_prefix("[events] ") ||
-      lower.has_prefix("[events];") {
-      has_events_section = true
+    match ass_section_name(line) {
+      Some(name) if normalize_ass_section_name(name) == "events" =>
+        has_events_section = true
+      _ => ()
     }
   }
   let mut format : Array[String] = [
@@ -515,15 +660,22 @@ pub fn parse_ass(source : String) -> ParseOutcome {
   // Without an [Events] header, accept bare Format/Dialogue lines so
   // fragments still parse; with one, only that section is read.
   let mut in_events = !has_events_section
+  // Inside [Fonts]/[Graphics], bracketed uuencoded data lines such as
+  // `[FOO]` are data, not headers; only recognised sections end them.
+  let mut in_binary_section = false
   let mut saw_dialogue = false
   for line_no in 0..<lines.length() {
     let line = lines[line_no]
-    if line.has_prefix("[") {
-      let lower = lower_ascii(line)
-      in_events = lower == "[events]" ||
-        lower.has_prefix("[events] ") ||
-        lower.has_prefix("[events];")
-      continue
+    match ass_section_name(line) {
+      Some(name) => {
+        let normalized = normalize_ass_section_name(name)
+        if !in_binary_section || ass_is_recognised_section(normalized) {
+          in_events = normalized == "events"
+          in_binary_section = normalized == "fonts" || normalized == "graphics"
+        }
+        continue
+      }
+      None => ()
     }
     if !in_events || line.length() == 0 {
       continue
@@ -534,8 +686,8 @@ pub fn parse_ass(source : String) -> ParseOutcome {
         .split(",")
         .to_array()
         .map(f => trim_text(f.to_owned()))
-      format_broken = ass_field_index(format, "start") < 0 ||
-        ass_field_index(format, "end") < 0 ||
+      format_broken = ass_field_index_any(format, ["start", "starttime"]) < 0 ||
+        ass_field_index_any(format, ["end", "endtime"]) < 0 ||
         ass_field_index(format, "text") < 0
       if format_broken {
         issues.push(
@@ -558,9 +710,11 @@ pub fn parse_ass(source : String) -> ParseOutcome {
           )
         Some(fields) => {
           let start = parse_ass_timestamp(
-            fields[ass_field_index(format, "start")],
+            fields[ass_field_index_any(format, ["start", "starttime"])],
           )
-          let end = parse_ass_timestamp(fields[ass_field_index(format, "end")])
+          let end = parse_ass_timestamp(
+            fields[ass_field_index_any(format, ["end", "endtime"])],
+          )
           match (start, end) {
             (Some(start_ms), Some(end_ms)) =>
               cues.push({

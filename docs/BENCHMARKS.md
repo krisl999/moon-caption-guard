@@ -33,7 +33,7 @@ moon run bench --target js --release -- quick
   返回校验和并打印，防止编译器把计算优化掉，也便于跨机器核对
   「算的是同一件事」。
 - **校验**：计时前断言 SRT/VTT/ASS 往返解析条数与零解析问题、
-  `auto_fix` 后无重叠/间隔/时长/顺序诊断、`align_check` 全部匹配；
+  `auto_fix` 后无重叠/间隔/时长/顺序/负开始诊断、`align_check` 全部匹配；
   失败打印 `BENCH VERIFICATION FAILED` 并退出码 1。
 - **不含 I/O**：库本身无文件 I/O，基准测的是纯计算；CLI 读文件与
   进程启动不在内。
@@ -116,6 +116,17 @@ moon run bench --target js --release -- quick
 | to_ass | 50000 | 3 | 51.096 | 50.193 | 978558 | 690345 |
 | diagnostics_json (messy) | 50000 | 3 | 33.264 | 32.606 | 1503121 | 419020 |
 | pipeline parse+validate+fix+to_srt | 50000 | 3 | 255.104 | 254.579 | 195998 | 992231 |
+
+> ⚠️ 下面 6 行（reversed input / align_check）是 **v1.1.0 优化前**
+> 的历史数字（插入排序 + 逐条扫描的二次方行为），已过时，仅作
+> 优化前对照保留，勿当作当前性能。v1.1.0 起 `auto_fix` 改归并
+> 排序、`align_check` 有序双轨走双指针，同机复测：5,000 条逆序
+> `auto_fix_with_report` 中位数 0.37ms（下表旧值 34.734ms）、
+> 5,000×5,000 `align_check` 中位数 0.02ms（下表旧值 7.860ms）；
+> 详见「怎么读这些数字」。整表刷新待下一次完整基准运行。
+
+| operation | cues | reps | median ms | min ms | cues/sec (median) | checksum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | auto_fix_with_report (reversed input) | 1000 | 7 | 1.335 | 1.307 | 749006 | 990958 |
 | align_check (zh vs shifted track) | 1000 | 7 | 0.336 | 0.289 | 2975712 | 1000 |
 | auto_fix_with_report (reversed input) | 5000 | 3 | 34.734 | 32.970 | 143950 | 34038 |

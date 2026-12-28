@@ -33,8 +33,9 @@ SRT / WebVTT / ASS，检查时间轴与阅读速度问题，给出可读的诊�
 | `render.mbt` | 导出与报告 | `to_srt`、`to_vtt`、`to_ass`、`diagnostics_json`、`diagnostics_sarif`、`markdown_report` |
 | `analyze.mbt` | 格式识别、统计、双语对齐 | `detect_format`、`stats`、`align_check` |
 | `spec.mbt` | 规范深度层（见下） | `parse_ass_document`、`parse_vtt_document`、`parse_srt_detailed`、覆盖标签/实体工具 |
+| `document.mbt` | 文档级保真渲染（spec 层写回） | `to_ass_document`、`to_vtt_document`、`to_srt_detailed`（幂等、规范化非字节原样；CLI `--preserve` 与网页同格式保真下载共用） |
 | `cmd/main/` | CLI 适配层（native，唯一做文件 I/O 的地方） | 检查/修复/转换/统计、JSON/SARIF、0/1/2 退出码 |
-| `web/` | 浏览器演示（MoonBit 编译到 JS，非 JS 复刻） | 粘贴/拖入、质检、修复、转换、下载 |
+| `web/` | 浏览器演示（MoonBit 编译到 JS，非 JS 复刻） | 粘贴/拖入、质检、修复、转换（同格式保真下载、跨格式/修复扁平有损提示）、下载 |
 | `bench/` | 可复现基准 | `moon run bench --target native --release` |
 | `examples/` | 示例字幕 | 含 36 条中英对齐课程样本 `course-zh.srt` / `course-en.srt` |
 
@@ -91,13 +92,14 @@ SRT / WebVTT / ASS，检查时间轴与阅读速度问题，给出可读的诊�
 代价是时间轴可能整体漂移，所以它只在质检明确报重叠/间隔不足时
 才动，且每步有日志。保证范围写死在文档里：修复后不再有
 `overlap` / `gap_too_small` / `non_positive_duration` /
-`duration_too_short` / `out_of_order` 诊断；阅读速度、行长等问题
+`duration_too_short` / `out_of_order` / `negative_start` 诊断；
+阅读速度、行长等问题
 不在它的保证内，分别由 `extend_for_reading_speed` / `wrap_lines`
 处理，CLI 按固定顺序组合它们。
 
 ### 5. 阈值是数据，不是常量
 
-质检规则本身固定（十类诊断），但阈值全部在 `QcOptions` 里，
+质检规则本身固定（十一类诊断，含负开始时间 `negative_start`），但阈值全部在 `QcOptions` 里，
 附五档预设：`default`（通用网页视频）、`chinese_preset`
 （10 字/秒、18 字/行，参考流媒体中文 timed-text 常用范围）、
 `short_video_preset`、`course_preset`、`film_preset`，可按名字查
@@ -110,9 +112,10 @@ SRT / WebVTT / ASS，检查时间轴与阅读速度问题，给出可读的诊�
 ASS `{\...}` 标记，再按字素簇数非空白字符：组合重音、ZWJ emoji
 序列、国旗对、肤色修饰各计 1（UAX #29 的实用子集，非完整分段表）。
 另有 `visible_display_width` 按东亚宽度计终端格（汉字 2 格），
-供跨脚本比行宽；阅读速度仍用字素数。已知边角：文本里字面出现的 `<` 若无配对 `>`，
-其后内容会被当标记吞掉——字幕文本里这极罕见，且 `strip_markup`
-前可先用实体转义。
+供跨脚本比行宽；阅读速度仍用字素数。只有「标签形状」的片段才算
+标记（`<` + 可选 `/` + ASCII 字母 … `>`、内嵌时间戳、ASS `{\...}`
+覆盖块）；字面文本如 `3 < 5 > 2`、`I <3 you`、`{curly}` 花括号
+不被吞掉、照常计数。
 
 ## 复杂度与规模上限
 
@@ -135,17 +138,19 @@ ASS `{\...}` 标记，再按字素簇数非空白字符：组合重音、ZWJ emo
 | SRT → WebVTT/ASS | 时间、文本（含简单标记去 ASS 时剥离） | 源编号、SRT 坐标 |
 | WebVTT → SRT/ASS | 时间、文本原文 | identifier、cue settings、NOTE/STYLE/REGION |
 | ASS → SRT/WebVTT | 时间（百分之一秒精度）、清洗后文本、换行 | 样式表、事件元数据、覆盖标签、Comment 行 |
-| 任意 → ASS | 时间、文本、逗号 | 原样式；导出只有 Default 样式，标记剥离、字面花括号丢弃 |
+| 任意 → ASS | 时间、文本、逗号、字面花括号（如 `{curly}`） | 原样式；导出只有 Default 样式，标签形状的标记与 `{\...}` 覆盖块剥离 |
 
 需要保真往返用文档层（`document.mbt`）：`to_ass_document` /
 `to_vtt_document` / `to_srt_detailed` 把 spec 层结构规范化写回
 （样式表、事件元数据、Script Info 其余行、STYLE/REGION/NOTE、
 identifier/settings、源编号/坐标），渲染幂等；不是字节原样，
-边界见 SPEC_COVERAGE.md。CLI `--preserve` 暴露同一能力。
+边界见 SPEC_COVERAGE.md。CLI `--preserve` 与网页演示「格式转换」
+页的同格式保真下载暴露同一能力；网页跨格式转换与修复结果导出
+仍走扁平层，页面明示有损。
 
 ## 测试策略
 
-115 个测试：75 个黑盒用例覆盖每条规则、每种格式边角与往返；
+138 个测试：104 个黑盒用例覆盖每条规则、每种格式边角与往返；
 34 条属性/模糊测试用确定性随机生成器每条跑 200–500 个案例
 （合计约一万案例/target），断言不变量而非样例输出——例如
 `auto_fix` 后无重叠类诊断、解析永不崩溃、实体编解码往返恒等。

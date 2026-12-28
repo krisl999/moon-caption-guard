@@ -17,15 +17,27 @@
 /// WebVTT cue identifiers, settings, voice spans and inline timestamps;
 /// SRT source numbering and positioning coordinates. `--styles` and
 /// `--settings` print just the ASS style table / WebVTT cue settings.
-/// Add `--json` to any of them for machine-readable output. Like
-/// `--info`, these modes take precedence over check/fix and ignore
-/// `--shift` (they show the file as written); they exit 1 when the
-/// detailed parser reports issues, else 0.
+/// Add `--json` to any of them for machine-readable output. They show
+/// the file as written and exit 1 when the detailed parser reports
+/// issues, else 0.
+///
+/// Modes are mutually exclusive -- check (default), transform
+/// (`--fix`/`--extend`/`--strip-markup`/`--remove-empty`/`--wrap`/
+/// `--scale`/`--format`), `--preserve`, `--info` and
+/// `--inspect`/`--styles`/`--settings` -- and a flag a mode would
+/// ignore is a usage error (exit 2), never silently dropped. The
+/// demo likewise runs only for `--demo` alone or no arguments at
+/// all; flags without an input file are a usage error. Transform
+/// mode applies one pipeline order (scale, then shift, then repair,
+/// then strip/remove-empty/extend/wrap) and rechecks its output:
+/// residual QC errors -- or warnings under `--strict` -- are
+/// summarised on stderr and exit 1 even though the output is written.
 ///
 /// Exit codes: 0 = ok, 1 = quality check failed (errors, parse issues,
-/// or warnings under `--strict`; alignment gaps under `--compare`),
-/// 2 = usage or file I/O error. That makes `--json` / `--sarif` output
-/// plus the exit code directly usable as a CI gate.
+/// or warnings under `--strict`; alignment gaps under `--compare`;
+/// residual diagnostics after a transform), 2 = usage or file I/O
+/// error. That makes `--json` / `--sarif` output plus the exit code
+/// directly usable as a CI gate.
 
 ///|
 async fn eprintln(msg : String) -> Unit {
@@ -48,6 +60,15 @@ async fn write_stdout(text : String) -> Unit {
 fn flag(matches : @argparse.Matches, key : String) -> Bool {
   matches.flags.get(key).unwrap_or(false)
 }
+
+///|
+/// True when the user actually gave this flag/option on the command
+/// line (as opposed to a default value, e.g. `--preset`).
+fn given(matches : @argparse.Matches, key : String) -> Bool {
+  matches.sources.get(key) is Some(Argv)
+}
+
+///|
 
 ///|
 fn option(matches : @argparse.Matches, key : String) -> String? {
@@ -286,8 +307,9 @@ fn style_line(style : @lib.AssStyle) -> String {
     "border style \{style.border_style}, " +
     "outline width \{fmt_x100(style.outline_x100)}, " +
     "shadow \{fmt_x100(style.shadow_x100)}"
-  if style.scale_x != 100 || style.scale_y != 100 {
-    line += ", scale \{style.scale_x}%/\{style.scale_y}%"
+  if style.scale_x_x100 != 10000 || style.scale_y_x100 != 10000 {
+    line += ", scale \{fmt_x100(style.scale_x_x100)}%/" +
+      "\{fmt_x100(style.scale_y_x100)}%"
   }
   if style.spacing_x100 != 0 {
     line += ", spacing \{fmt_x100(style.spacing_x100)}"
@@ -315,7 +337,7 @@ fn style_json(style : @lib.AssStyle) -> String {
   "\"bold\":\{json_bool(style.bold)},\"italic\":\{json_bool(style.italic)}," +
   "\"underline\":\{json_bool(style.underline)}," +
   "\"strikeOut\":\{json_bool(style.strike_out)}," +
-  "\"scaleX\":\{style.scale_x},\"scaleY\":\{style.scale_y}," +
+  "\"scaleXX100\":\{style.scale_x_x100},\"scaleYX100\":\{style.scale_y_x100}," +
   "\"spacingX100\":\{style.spacing_x100},\"angleX100\":\{style.angle_x100}," +
   "\"borderStyle\":\{style.border_style}," +
   "\"outlineX100\":\{style.outline_x100},\"shadowX100\":\{style.shadow_x100}," +
@@ -674,6 +696,61 @@ fn inspect_report(
 }
 
 ///|
+/// The `--long` spellings of the keys in `keys` the user actually
+/// gave, in list order.
+fn given_among(
+  matches : @argparse.Matches,
+  keys : Array[String],
+) -> Array[String] {
+  let found : Array[String] = []
+  for key in keys {
+    if given(matches, key) {
+      found.push("--" + key)
+    }
+  }
+  found
+}
+
+///|
+/// Usage error (exit 2) when any of `keys` was given: `context`
+/// says why those flags cannot appear here, e.g. "--info cannot
+/// combine with". Silently ignoring a flag the user typed is how
+/// `--inspect --fix` used to look like it fixed the file.
+async fn reject_given(
+  matches : @argparse.Matches,
+  keys : Array[String],
+  context : String,
+) -> Unit {
+  let found = given_among(matches, keys)
+  if found.length() > 0 {
+    eprintln("error: \{context} \{join_strs(found, ", ")}")
+    @env.exit(2)
+  }
+}
+
+///|
+/// QC threshold option keys: meaningful in check and transform mode
+/// (where they drive validation / repair / the post-transform
+/// recheck), ignored everywhere else.
+fn threshold_keys() -> Array[String] {
+  [
+    "preset", "min-duration", "max-duration", "min-gap", "max-cps", "max-line", "max-lines",
+  ]
+}
+
+///|
+/// Every flag/option key except `--demo` and the input positional,
+/// for the "--demo must stand alone" / "no input file" checks.
+fn non_demo_keys() -> Array[String] {
+  [
+    "fix", "info", "inspect", "styles", "settings", "json", "sarif", "strict", "extend",
+    "strip-markup", "remove-empty", "wrap", "quiet", "preserve", "output", "format",
+    "preset", "shift", "scale", "compare", "min-duration", "max-duration", "min-gap",
+    "max-cps", "max-line", "max-lines",
+  ]
+}
+
+///|
 fn run_demo() -> Unit {
   let sample = "1\n00:00:01,000 --> 00:00:03,000\nHello world\n\n" +
     "2\n00:00:03,050 --> 00:00:03,600\nThis cue flashes by far too quickly to read\n\n" +
@@ -699,8 +776,8 @@ fn run_demo() -> Unit {
 async fn main {
   let cmd = @argparse.Command(
     "moon-caption-guard",
-    version="1.1.0",
-    about="Check, fix, convert and inspect SRT / WebVTT / ASS subtitles. Exit 0 ok, 1 quality check failed, 2 usage/IO error. No input file runs a built-in demo.",
+    version="1.2.0",
+    about="Check, fix, convert and inspect SRT / WebVTT / ASS subtitles. Exit 0 ok, 1 quality check failed, 2 usage/IO error. No arguments (or --demo alone) runs a built-in demo.",
     flags=[
       FlagArg(
         "fix",
@@ -740,7 +817,7 @@ async fn main {
       FlagArg(
         "strict",
         long="strict",
-        about="Fail (exit 1) on warnings too, not only errors",
+        about="Fail (exit 1) on warnings too, not only errors (check mode and the post-transform recheck)",
       ),
       FlagArg(
         "extend",
@@ -766,7 +843,7 @@ async fn main {
         "quiet",
         short='q',
         long="quiet",
-        about="Suppress the auto-fix change log on stderr",
+        about="Suppress the transform change log on stderr (transform mode only)",
       ),
       FlagArg(
         "preserve",
@@ -776,7 +853,7 @@ async fn main {
       FlagArg(
         "demo",
         long="demo",
-        about="Run the built-in demo (same as giving no input file)",
+        about="Run the built-in demo; must be given alone, with no input file or other flags",
       ),
     ],
     options=[
@@ -801,7 +878,7 @@ async fn main {
         "shift",
         long="shift",
         allow_hyphen_values=true,
-        about="Shift every cue by this many milliseconds (may be negative)",
+        about="Shift every cue by this many milliseconds (may be negative; applied after --scale)",
       ),
       OptionArg(
         "scale",
@@ -852,26 +929,56 @@ async fn main {
       ),
     ],
   )
-  let matches = cmd.parse(env=@env.get_env_vars())
+  // parse_outcome instead of parse: usage errors are ours to report
+  // with the documented exit code 2 (parse raises, which would exit
+  // with a runtime error instead), and --help/--version exit 0.
+  let raw_argv = @env.args()
+  let argv : Array[String] = []
+  for i in 1..<raw_argv.length() {
+    argv.push(raw_argv[i])
+  }
+  let matches = match cmd.parse_outcome(argv~, env=@env.get_env_vars()) {
+    Parsed(parsed) => parsed
+    Help(text) => {
+      println(text)
+      @env.exit(0)
+    }
+    Version(text) => {
+      println(text)
+      @env.exit(0)
+    }
+    Failed(err) => {
+      eprintln(err.to_string())
+      @env.exit(2)
+    }
+  }
   let input_path = option(matches, "input")
-  let preset_name = option(matches, "preset").unwrap_or("default")
-  // Validate the preset even in demo mode: silently ignoring a bogus
-  // --preset (or an input file next to --demo) hides usage errors.
-  if @lib.QcOptions::preset(preset_name) is None {
-    eprintln(
-      "error: unknown preset '\{preset_name}' (use default, zh, short, course or film)",
+  // The demo runs only when asked for plainly: `--demo` alone, or no
+  // arguments at all. Any other flag/option without an input file
+  // (or next to --demo) is a usage error, never silently ignored.
+  if flag(matches, "demo") {
+    if input_path is Some(_) {
+      eprintln("error: --demo takes no input file")
+      @env.exit(2)
+    }
+    reject_given(matches, non_demo_keys(), "--demo must be given alone; remove")
+    run_demo()
+    return
+  }
+  if input_path is None {
+    reject_given(
+      matches,
+      non_demo_keys(),
+      "no input file (give a subtitle file, '-' for stdin, or --demo alone); unexpected",
     )
-    @env.exit(2)
-  }
-  if flag(matches, "demo") && input_path is Some(_) {
-    eprintln("error: --demo takes no input file")
-    @env.exit(2)
-  }
-  if flag(matches, "demo") || input_path is None {
     run_demo()
     return
   }
   let path = input_path.unwrap()
+  // Validate every option value up front, before reading the input:
+  // a usage error must not consume stdin or surface only after a
+  // mode branch that ignores the option.
+  let preset_name = option(matches, "preset").unwrap_or("default")
   let base_options = match @lib.QcOptions::preset(preset_name) {
     Some(options) => options
     None => {
@@ -912,20 +1019,163 @@ async fn main {
     )
     @env.exit(2)
   }
+  let shift_ms = int_option(matches, "shift").unwrap_or(0)
+  let format_option = option(matches, "format")
+  match format_option {
+    Some(name) =>
+      if name != "srt" && name != "vtt" && name != "ass" {
+        eprintln("error: unknown format '\{name}' (use srt, vtt or ass)")
+        @env.exit(2)
+      }
+    None => ()
+  }
+  let scale_ratio : (Int32, Int32)? = match option(matches, "scale") {
+    None => None
+    Some(raw) => {
+      let parts = raw.split("/").to_array()
+      let ratio = if parts.length() == 2 {
+        match
+          (
+            parse_cli_int(parts[0].to_owned()),
+            parse_cli_int(parts[1].to_owned()),
+          ) {
+          (Some(num), Some(den)) if num > 0 && den > 0 => Some((num, den))
+          _ => None
+        }
+      } else {
+        None
+      }
+      match ratio {
+        Some(pair) => Some(pair)
+        None => {
+          eprintln(
+            "error: --scale expects NUM/DEN with positive integers, got '\{raw}'",
+          )
+          @env.exit(2)
+        }
+      }
+    }
+  }
   if flag(matches, "json") && flag(matches, "sarif") {
     eprintln("error: --json and --sarif cannot combine")
     @env.exit(2)
   }
+  // Mode conflict matrix. Modes are mutually exclusive and a flag a
+  // mode would ignore is a usage error, not a silent no-op:
+  // - check (default): --json/--sarif/--strict/--compare/--shift and
+  //   thresholds apply; --output/--quiet do not.
+  // - transform (--fix/--extend/--strip-markup/--remove-empty/--wrap/
+  //   --scale/--format): --output/--quiet/--strict/--shift and
+  //   thresholds apply; --json/--sarif/--compare do not.
+  // - --preserve: --output/--format apply; nothing else does.
+  // - --info: --shift applies (statistics of the shifted track);
+  //   --json/--sarif/--strict/--quiet/--compare/--output and
+  //   thresholds do not.
+  // - --inspect/--styles/--settings: --json applies; --sarif/
+  //   --strict/--quiet/--compare/--output/--shift and thresholds do
+  //   not (they show the file as written).
+  let inspect_flags = ["inspect", "styles", "settings"]
+  let mut inspect_mode_count = 0
+  for key in inspect_flags {
+    if flag(matches, key) {
+      inspect_mode_count += 1
+    }
+  }
+  if inspect_mode_count > 1 {
+    eprintln("error: --inspect, --styles and --settings are mutually exclusive")
+    @env.exit(2)
+  }
+  let info_mode = flag(matches, "info")
+  let inspect_mode = inspect_mode_count == 1
+  let preserve_mode = flag(matches, "preserve")
+  let transform_mode = flag(matches, "fix") ||
+    flag(matches, "extend") ||
+    flag(matches, "strip-markup") ||
+    flag(matches, "remove-empty") ||
+    flag(matches, "wrap") ||
+    scale_ratio is Some(_) ||
+    format_option is Some(_)
+  let transform_keys = [
+    "fix", "extend", "strip-markup", "remove-empty", "wrap", "scale", "format",
+  ]
+  if info_mode && inspect_mode {
+    eprintln("error: --info cannot combine with --inspect/--styles/--settings")
+    @env.exit(2)
+  }
+  if info_mode || inspect_mode {
+    let mode_name = if info_mode {
+      "--info"
+    } else {
+      "--inspect/--styles/--settings"
+    }
+    reject_given(matches, ["preserve"], mode_name + " cannot combine with")
+    reject_given(matches, transform_keys, mode_name + " cannot combine with")
+  }
+  if preserve_mode && transform_mode {
+    reject_given(matches, transform_keys, "--preserve cannot combine with")
+  }
+  if info_mode {
+    reject_given(
+      matches,
+      ["json", "sarif", "strict", "quiet", "compare", "output"],
+      "--info cannot combine with",
+    )
+    reject_given(
+      matches,
+      threshold_keys(),
+      "--info does not use QC thresholds; remove",
+    )
+  } else if inspect_mode {
+    reject_given(
+      matches,
+      ["sarif", "strict", "quiet", "compare", "output", "shift"],
+      "--inspect/--styles/--settings cannot combine with",
+    )
+    reject_given(
+      matches,
+      threshold_keys(),
+      "--inspect/--styles/--settings do not use QC thresholds; remove",
+    )
+  } else if preserve_mode {
+    reject_given(
+      matches,
+      ["json", "sarif", "strict", "quiet", "compare", "shift"],
+      "--preserve cannot combine with",
+    )
+    reject_given(
+      matches,
+      threshold_keys(),
+      "--preserve does not use QC thresholds; remove",
+    )
+  } else if transform_mode {
+    reject_given(
+      matches,
+      ["json", "sarif", "compare"],
+      "transform mode (--fix/--extend/--strip-markup/--remove-empty/--wrap/--scale/--format) cannot combine with",
+    )
+  } else {
+    // Check mode.
+    reject_given(
+      matches,
+      ["quiet"],
+      "check mode has no change log to suppress; remove",
+    )
+    if option(matches, "output") is Some(_) {
+      eprintln(
+        "error: --output needs --fix/--format/--preserve (check mode writes the report to stdout)",
+      )
+      @env.exit(2)
+    }
+  }
   let source = read_input(path)
   let outcome = @lib.parse_subtitles(source)
-  let shift_ms = int_option(matches, "shift").unwrap_or(0)
-  let cues = if shift_ms != 0 {
-    @lib.shift(outcome.cues, shift_ms)
-  } else {
-    outcome.cues
-  }
-  let shifted_outcome : @lib.ParseOutcome = { cues, issues: outcome.issues, }
-  if flag(matches, "info") {
+  if info_mode {
+    // Statistics describe the shifted track when --shift is given.
+    let cues = if shift_ms != 0 {
+      @lib.shift(outcome.cues, shift_ms)
+    } else {
+      outcome.cues
+    }
     write_stdout("format: \{@lib.detect_format(source)}\n")
     write_stdout(@lib.stats_report(@lib.stats(cues)))
     if outcome.issues.length() > 0 {
@@ -937,11 +1187,8 @@ async fn main {
     }
     return
   }
-  if flag(matches, "inspect") ||
-    flag(matches, "styles") ||
-    flag(matches, "settings") {
-    // Structured spec view of the file as written (--shift does not
-    // apply). Precedence matches --info: this wins over check/fix.
+  if inspect_mode {
+    // Structured spec view of the file as written.
     let mode = if flag(matches, "styles") {
       "styles"
     } else if flag(matches, "settings") {
@@ -963,21 +1210,9 @@ async fn main {
     }
     return
   }
-  if flag(matches, "preserve") {
-    if flag(matches, "fix") ||
-      flag(matches, "extend") ||
-      flag(matches, "strip-markup") ||
-      flag(matches, "remove-empty") ||
-      flag(matches, "wrap") ||
-      option(matches, "scale") is Some(_) ||
-      shift_ms != 0 {
-      eprintln(
-        "error: --preserve cannot combine with --fix/--extend/--strip-markup/--remove-empty/--wrap/--scale/--shift",
-      )
-      @env.exit(2)
-    }
+  if preserve_mode {
     let input_format = @lib.detect_format(source)
-    match option(matches, "format") {
+    match format_option {
       Some(name) =>
         if name != input_format {
           eprintln(
@@ -1001,89 +1236,40 @@ async fn main {
     }
     return
   }
-  if option(matches, "compare") is Some(_) &&
-    (
-      flag(matches, "fix") ||
-      flag(matches, "extend") ||
-      flag(matches, "strip-markup") ||
-      flag(matches, "remove-empty") ||
-      flag(matches, "wrap") ||
-      option(matches, "format") is Some(_) ||
-      option(matches, "scale") is Some(_)
-    ) {
-    eprintln("error: --compare only works in check mode")
-    @env.exit(2)
-  }
-  let format_option = option(matches, "format")
-  let scale_option = option(matches, "scale")
-  if flag(matches, "fix") ||
-    flag(matches, "extend") ||
-    flag(matches, "strip-markup") ||
-    flag(matches, "remove-empty") ||
-    flag(matches, "wrap") ||
-    scale_option is Some(_) ||
-    format_option is Some(_) {
+  if transform_mode {
     let output_path = option(matches, "output")
     let format = match format_option {
-      Some(name) =>
-        if name == "srt" || name == "vtt" || name == "ass" {
-          name
-        } else {
-          eprintln("error: unknown format '\{name}' (use srt, vtt or ass)")
-          @env.exit(2)
-        }
+      Some(name) => name
       None =>
         match output_path {
           Some(out_path) => format_from_path(out_path)
           None => "srt"
         }
     }
-    let mut result_cues = cues
-    match scale_option {
-      Some(raw) => {
-        let parts = raw.split("/").to_array()
-        let ratio = if parts.length() == 2 {
-          match
-            (
-              parse_cli_int(parts[0].to_owned()),
-              parse_cli_int(parts[1].to_owned()),
-            ) {
-            (Some(num), Some(den)) if num > 0 && den > 0 => Some((num, den))
-            _ => None
-          }
-        } else {
-          None
-        }
-        match ratio {
-          Some((num, den)) =>
-            result_cues = @lib.scale_timing(result_cues, num, den)
-          None => {
-            eprintln(
-              "error: --scale expects NUM/DEN with positive integers, got '\{raw}'",
-            )
-            @env.exit(2)
-          }
-        }
-      }
+    // One pipeline order for every transform: scale first, then
+    // shift (a frame-rate conversion followed by a constant offset;
+    // shifting first would scale the offset too), then repair, then
+    // text/timing refinements in a fixed order: strip markup, drop
+    // empty cues, extend fast cues, wrap.
+    let mut result_cues = outcome.cues
+    match scale_ratio {
+      Some((num, den)) => result_cues = @lib.scale_timing(result_cues, num, den)
       None => ()
     }
-    if flag(matches, "fix") {
-      let fixed = @lib.auto_fix_with_report(result_cues, options~)
-      result_cues = fixed.cues
-      if !flag(matches, "quiet") {
-        for change in fixed.changes {
-          eprintln(change)
-        }
-      }
+    if shift_ms != 0 {
+      result_cues = @lib.shift(result_cues, shift_ms)
     }
-    // Text/timing refinements, in a fixed documented order:
-    // strip markup, drop empty cues, extend fast cues, then wrap.
     let report = async fn(changes : Array[String]) {
       if !flag(matches, "quiet") {
         for change in changes {
           eprintln(change)
         }
       }
+    }
+    if flag(matches, "fix") {
+      let fixed = @lib.auto_fix_with_report(result_cues, options~)
+      result_cues = fixed.cues
+      report(fixed.changes)
     }
     if flag(matches, "strip-markup") {
       let stripped = @lib.strip_markup(result_cues)
@@ -1106,21 +1292,55 @@ async fn main {
       report(wrapped.changes)
     }
     write_output(output_path, render(result_cues, format))
+    // Recheck the transformed output: writing a file that still has
+    // QC errors (or, under --strict, warnings) must not exit 0 and
+    // look like a clean repair in CI. The output is still written;
+    // the residual diagnostics are summarised on stderr.
+    let residual = @lib.validate(result_cues, options~)
+    let mut residual_errors = 0
+    let mut residual_warnings = 0
+    for d in residual {
+      match d.severity {
+        Error => residual_errors += 1
+        Warning => residual_warnings += 1
+      }
+    }
+    let recheck_failed = residual_errors > 0 ||
+      (flag(matches, "strict") && residual_warnings > 0)
+    if residual.length() > 0 && (recheck_failed || !flag(matches, "quiet")) {
+      eprintln(
+        "warning: transformed output still has \{residual_errors} error(s) and \{residual_warnings} warning(s) under preset '\{preset_name}'",
+      )
+      let shown = if residual.length() < 10 { residual.length() } else { 10 }
+      for i in 0..<shown {
+        let d = residual[i]
+        let severity = match d.severity {
+          Error => "error"
+          Warning => "warning"
+        }
+        eprintln("  cue \{d.cue_index}: \{severity} \{d.code}: \{d.message}")
+      }
+      if residual.length() > shown {
+        eprintln("  ... and \{residual.length() - shown} more")
+      }
+    }
     if outcome.issues.length() > 0 {
       eprintln(
         "warning: \{outcome.issues.length()} parse issue(s); unparseable blocks were dropped",
       )
+    }
+    if recheck_failed || outcome.issues.length() > 0 {
       @env.exit(1)
     }
     return
   }
-  // Check mode (default).
-  if option(matches, "output") is Some(_) {
-    eprintln(
-      "error: --output needs --fix/--format/--preserve (check mode writes the report to stdout)",
-    )
-    @env.exit(2)
+  // Check mode (default). --shift applies to the checked track.
+  let cues = if shift_ms != 0 {
+    @lib.shift(outcome.cues, shift_ms)
+  } else {
+    outcome.cues
   }
+  let shifted_outcome : @lib.ParseOutcome = { cues, issues: outcome.issues, }
   // Read the compare track before printing anything, so an unreadable
   // second file cannot leave a half report on stdout.
   let compare_outcome = match option(matches, "compare") {

@@ -802,7 +802,7 @@ test "ASS style rendering round-trips and SSA styles map by name" {
   assert_eq(ssa.length(), 1)
   assert_true(ssa[0].bold)
   assert_true(!ssa[0].underline)
-  assert_eq(ssa[0].scale_x, 100)
+  assert_eq(ssa[0].scale_x_x100, 10000)
   assert_eq(ssa[0].primary_colour, "&HFFFFFF")
   assert_eq(ssa[0].font_size_x100, 2800)
 }

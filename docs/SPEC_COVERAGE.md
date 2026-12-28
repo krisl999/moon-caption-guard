@@ -36,7 +36,7 @@ SRT 没有官方规范，下表按播放器/编辑器事实惯例。
 | 编号行 | ✅/🟡 | 可有可无；扁平层重新顺序编号，源编号在 `parse_srt_detailed` 的 `source_index`（无编号为 0） |
 | 时间戳 `HH:MM:SS,mmm` | ✅ | 小时可多位；`MM:SS.mmm`、点号分隔也宽容接受；分数位不足三位补齐、超过截断（规范惯例是恰好三位） |
 | 多行文本 | ✅ | 空行分块；文本内空行会结束该 cue（格式固有限制） |
-| 简单标记 `<i>` `<b>` `<font>` | 🟡 | 文本原文保留；质检计数时剥离；`strip_markup` 可显式去除；不校验配对，未配对 `<` 后内容在计数时被吞 |
+| 简单标记 `<i>` `<b>` `<font>` | 🟡 | 文本原文保留；质检计数时剥离标签形状片段（`<`+可选 `/`+ASCII 字母…`>`）；`strip_markup` 可显式去除；不校验配对；字面 `3 < 5 > 2`、`<3`、`{curly}` 不是标记，照常计数 |
 | 坐标扩展 `X1:… X2:… Y1:… Y2:…` | 🟡 | `parse_srt_detailed` 可提取（四值齐全才返回，键大小写不敏感、顺序任意）；扁平层忽略；`to_srt_detailed` 导出写回坐标与源编号 |
 | 导出 `to_srt` | ✅ | 顺序重编号、逗号毫秒；文本原文输出（含标记） |
 | 样式/位置语义 | ❌ | 除坐标提取外不解释任何呈现语义 |
@@ -89,7 +89,8 @@ SRT 没有官方规范，下表按播放器/编辑器事实惯例。
 | --- | --- | --- |
 | 诊断规则 | ✅ | 十一类：`non_positive_duration`、`empty_text`、`overlap`、`out_of_order`、`negative_start`（error）；`duration_too_short`、`duration_too_long`、`gap_too_small`、`reading_speed_too_fast`、`too_many_lines`、`line_too_long`（warning）。阈值可配，五档预设 |
 | 重叠/顺序检查范围 | ✅ | 按开始时间排序扫描最晚结束点：长 cue 覆盖多条、乱序输入的重叠都报；间隔按实际静默（最晚结束到下一开始）计。`out_of_order` 另报输入顺序倒置 |
-| `auto_fix` 保证 | ✅ | 修复后无 overlap/gap/duration/order 类诊断；不保证阅读速度与行长（分别用 `extend_for_reading_speed`、`wrap_lines`） |
+| `auto_fix` 保证 | ✅ | 修复后无 overlap/gap/duration/order/`negative_start` 类诊断；不保证阅读速度与行长（分别用 `extend_for_reading_speed`、`wrap_lines`） |
+| 网页演示导出 | 🟡 | 「格式转换」页同格式为保真重渲染下载（`preserved`，同 CLI `--preserve`）；跨格式转换与修复结果导出走扁平层（有损，页面明示） |
 | 拆行 `wrap_lines` | 🟡 | 按空格与中英文句读断行；被拆的行丢失原标记；结果可能超 `max_lines`，由质检如实报告而非隐藏 |
 | 双语对齐 `align_check` | 🟡 | 时间重叠即对应、贪心一对一；合并/拆分翻译会报缺失/多余，不做多对多匹配 |
 | 帧率缩放 `scale_timing` | ✅ | 比例缩放四舍五入到毫秒，正时长至少保留 1ms；非正比例原样返回 |

@@ -37,17 +37,27 @@ fn ass_document_raw_text(raw_text : String) -> String {
 ///|
 /// Render a whole ASS document, preserving everything
 /// `parse_ass_document` exposes: title, play resolution, the full
-/// style table, and every event including `Comment:` rows, layer,
-/// style, speaker name, margins, effect and the untouched `raw_text`
-/// (override tags and `\N` escapes included).
+/// style table, every event including `Comment:` rows, layer, style,
+/// speaker name, margins, effect and the untouched `raw_text`
+/// (override tags and `\N` escapes included), and the verbatim raw
+/// sections (`[Fonts]`, `[Graphics]`, Aegisub and unknown sections),
+/// which are written before `[Events]` or after it according to
+/// `after_events`; the preamble (empty section name) goes back to the
+/// very top.
 ///
 /// Honest limits, all consequences of what the struct does not hold
 /// or of the ASS format itself:
 ///
 /// - `issues` are diagnostics, not document content, and are not
-///   rendered. Other `[Script Info]` lines and non-Dialogue/Comment
-///   event rows are written back verbatim from `script_info` /
-///   `other_events`; `ScriptType: v4.00+` is always written.
+///   rendered. Other `[Script Info]` lines, unusable style-section
+///   lines and non-Dialogue/Comment event rows are written back
+///   verbatim from `script_info` / `other_styles` / `other_events`
+///   (after the parsed styles/events, so interleaving is lost, and a
+///   preserved malformed row is diagnosed again on reparse);
+///   `ScriptType: v4.00+` is always written. Raw sections keep their
+///   body verbatim but move to the canonical position for their
+///   `after_events` flag, and trailing comments on their original
+///   header line are not kept.
 /// - An empty title and a play resolution of 0 mean "absent" in the
 ///   parser, so they are omitted rather than invented (no default
 ///   1920x1080); each dimension is written only when non-zero, and
@@ -65,9 +75,23 @@ fn ass_document_raw_text(raw_text : String) -> String {
 ///
 /// For a parser-produced document whose times are whole centiseconds,
 /// `parse_ass_document(to_ass_document(doc))` equals `doc` except for
-/// `issues`, which come back empty for a well-formed render.
+/// `issues`, which come back empty for a well-formed render (a
+/// document carrying preserved malformed rows in `other_styles` /
+/// `other_events` is diagnosed again for those rows). Hand-built raw
+/// sections must use a non-empty name that is not a recognised
+/// section (`Events`, `V4+ Styles`, ...) and contains no `]` or
+/// newline, or they will be read back as that section.
 pub fn to_ass_document(doc : AssDocument) -> String {
   let out = StringBuilder()
+  // Preamble (empty section name) first, then the canonical sections.
+  for section in doc.extra_sections {
+    if section.name.length() == 0 && section.lines.length() > 0 {
+      for line in section.lines {
+        out.write_string(line + "\n")
+      }
+      out.write_string("\n")
+    }
+  }
   out.write_string("[Script Info]\n")
   if doc.title.length() > 0 {
     out.write_string("Title: " + doc.title + "\n")
@@ -88,6 +112,17 @@ pub fn to_ass_document(doc : AssDocument) -> String {
   )
   for style in doc.styles {
     out.write_string(format_ass_style(style) + "\n")
+  }
+  for line in doc.other_styles {
+    out.write_string(line + "\n")
+  }
+  for section in doc.extra_sections {
+    if section.name.length() > 0 && !section.after_events {
+      out.write_string("\n[" + section.name + "]\n")
+      for line in section.lines {
+        out.write_string(line + "\n")
+      }
+    }
   }
   out.write_string("\n[Events]\n")
   out.write_string(
@@ -121,6 +156,14 @@ pub fn to_ass_document(doc : AssDocument) -> String {
   }
   for line in doc.other_events {
     out.write_string(line + "\n")
+  }
+  for section in doc.extra_sections {
+    if section.name.length() > 0 && section.after_events {
+      out.write_string("\n[" + section.name + "]\n")
+      for line in section.lines {
+        out.write_string(line + "\n")
+      }
+    }
   }
   out.to_string()
 }

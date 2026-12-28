@@ -1,50 +1,325 @@
 ///|
-/// Remove simple markup (`<i>...</i>`, `<font ...>`, ASS `{\pos(...)}`) so
-/// length and reading-speed checks measure what a viewer actually reads.
+/// Whitespace for QC counting: the ASCII/BOM/NBSP set from `is_space`
+/// plus the Unicode spaces subtitle text actually contains, notably
+/// U+3000 IDEOGRAPHIC SPACE in CJK text (and U+2000..U+200A, U+202F,
+/// U+205F, U+1680). These separate words; they are not read as
+/// characters, so they must not inflate reading-speed or line-length
+/// counts.
+fn is_qc_space(c : Char) -> Bool {
+  let cp = c.to_int()
+  is_space(c) ||
+  cp == 0x1680 ||
+  (cp >= 0x2000 && cp <= 0x200A) ||
+  cp == 0x202F ||
+  cp == 0x205F ||
+  cp == 0x3000
+}
+
+///|
+fn is_tag_letter(c : Char) -> Bool {
+  (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+///|
+/// Scan a WebVTT inline timestamp tag at `chars[i] == '<'`, e.g.
+/// `<00:00:01.000>` or `<01:02.500>`. Returns the index just past `>`,
+/// or -1 when the text is not exactly that shape (`<3 you>` is literal
+/// text, not a timestamp).
+fn scan_timestamp_tag(chars : Array[Char], i : Int32) -> Int32 {
+  let n = chars.length()
+  let mut j = i + 1
+  // One or two colon-separated digit groups, then `.mmm>`.
+  let mut groups = 0
+  while true {
+    let start = j
+    while j < n && chars[j].is_ascii_digit() {
+      j += 1
+    }
+    let width = j - start
+    if width == 0 || (groups > 0 && width != 2) {
+      return -1
+    }
+    groups += 1
+    if j < n && chars[j] == ':' && groups < 3 {
+      j += 1
+      continue
+    }
+    break
+  }
+  if groups < 2 || j >= n || chars[j] != '.' {
+    return -1
+  }
+  j += 1
+  let frac_start = j
+  while j < n && chars[j].is_ascii_digit() {
+    j += 1
+  }
+  if j - frac_start != 3 || j >= n || chars[j] != '>' {
+    return -1
+  }
+  j + 1
+}
+
+///|
+/// Scan a markup tag at `chars[i] == '<'`. Returns the index just past
+/// the closing `>`, or -1 when this is literal text.
+///
+/// Only tag-shaped spans count as markup:
+/// - `<name>`, `</name>`, `<name/>` and WebVTT class forms
+///   `<name.class>` for any tag name (`i`, `b`, `c`, `ruby`, ...);
+/// - `<v Speaker>` / `<v.class Speaker>` voice spans and
+///   `<lang en>` language spans (the two WebVTT tags that carry a
+///   free-text annotation);
+/// - attribute forms `<font color="red">`, `<span style="...">` where
+///   every attribute is a `name=value` pair;
+/// - inline timestamps `<00:00:01.000>`.
+///
+/// Literal text such as `3 < 5 > 2`, `I <3 you`, `<b and c>` or
+/// `<i think>` therefore stays visible instead of being swallowed up
+/// to the next `>`, which would corrupt strip/convert and blind the
+/// checks. The scan is linear: a failed attempt stops at the first
+/// character that breaks the grammar (in particular a nested `<`
+/// always breaks it), so no input is rescanned quadratically.
+fn scan_tag(chars : Array[Char], i : Int32) -> Int32 {
+  let n = chars.length()
+  if i + 1 >= n {
+    return -1
+  }
+  if chars[i + 1].is_ascii_digit() {
+    return scan_timestamp_tag(chars, i)
+  }
+  let mut j = i + 1
+  let mut closing = false
+  if chars[j] == '/' {
+    closing = true
+    j += 1
+  }
+  if j >= n || !is_tag_letter(chars[j]) {
+    return -1
+  }
+  let name_start = j
+  while j < n &&
+        (
+          is_tag_letter(chars[j]) ||
+          chars[j].is_ascii_digit() ||
+          chars[j] == '-'
+        ) {
+    j += 1
+  }
+  // Lower-cased tag name, for the annotation-tag check below.
+  let name_builder = StringBuilder()
+  for k in name_start..<j {
+    let c = chars[k]
+    name_builder.write_char(
+      if c >= 'A' && c <= 'Z' {
+        (c.to_int() + 32).unsafe_to_char()
+      } else {
+        c
+      },
+    )
+  }
+  let name = name_builder.to_string()
+  if j >= n {
+    return -1
+  }
+  if closing {
+    return if chars[j] == '>' { j + 1 } else { -1 }
+  }
+  if chars[j] == '>' {
+    return j + 1
+  }
+  if chars[j] == '/' {
+    return if j + 1 < n && chars[j + 1] == '>' { j + 2 } else { -1 }
+  }
+  // WebVTT classes: `<c.term>`, `<v.loud Speaker>`.
+  while j < n && chars[j] == '.' {
+    j += 1
+    let class_start = j
+    while j < n &&
+          (
+            is_tag_letter(chars[j]) ||
+            chars[j].is_ascii_digit() ||
+            chars[j] == '-' ||
+            chars[j] == '_' ||
+            chars[j].to_int() > 127
+          ) {
+      j += 1
+    }
+    if j == class_start {
+      return -1
+    }
+  }
+  if j >= n {
+    return -1
+  }
+  if chars[j] == '>' {
+    return j + 1
+  }
+  if chars[j] == '/' {
+    return if j + 1 < n && chars[j + 1] == '>' { j + 2 } else { -1 }
+  }
+  if chars[j] != ' ' && chars[j] != '\t' {
+    return -1
+  }
+  // Whitespace after the name: only voice/language annotations and
+  // `name=value` attribute lists are markup. Free words (`<b and c>`)
+  // are literal text.
+  while j < n && (chars[j] == ' ' || chars[j] == '\t') {
+    j += 1
+  }
+  if j >= n {
+    return -1
+  }
+  if name == "v" {
+    // Voice annotation: any text up to `>`, but no nested `<` or
+    // newline, and not empty.
+    let start = j
+    while j < n && chars[j] != '>' && chars[j] != '<' && chars[j] != '\n' {
+      j += 1
+    }
+    if j >= n || chars[j] != '>' || j == start {
+      return -1
+    }
+    return j + 1
+  }
+  if name == "lang" {
+    let start = j
+    while j < n &&
+          (
+            is_tag_letter(chars[j]) ||
+            chars[j].is_ascii_digit() ||
+            chars[j] == '-'
+          ) {
+      j += 1
+    }
+    if j == start {
+      return -1
+    }
+    while j < n && (chars[j] == ' ' || chars[j] == '\t') {
+      j += 1
+    }
+    return if j < n && chars[j] == '>' { j + 1 } else { -1 }
+  }
+  // Attribute list: one or more `name=value` pairs.
+  let mut attributes = 0
+  while true {
+    if j < n && chars[j] == '>' {
+      return if attributes > 0 { j + 1 } else { -1 }
+    }
+    if j >= n || !is_tag_letter(chars[j]) {
+      return -1
+    }
+    while j < n &&
+          (
+            is_tag_letter(chars[j]) ||
+            chars[j].is_ascii_digit() ||
+            chars[j] == '-' ||
+            chars[j] == '_' ||
+            chars[j] == ':'
+          ) {
+      j += 1
+    }
+    while j < n && (chars[j] == ' ' || chars[j] == '\t') {
+      j += 1
+    }
+    if j >= n || chars[j] != '=' {
+      return -1
+    }
+    j += 1
+    while j < n && (chars[j] == ' ' || chars[j] == '\t') {
+      j += 1
+    }
+    if j >= n {
+      return -1
+    }
+    if chars[j] == '"' || chars[j] == '\'' {
+      let quote = chars[j]
+      j += 1
+      while j < n && chars[j] != quote && chars[j] != '<' && chars[j] != '\n' {
+        j += 1
+      }
+      if j >= n || chars[j] != quote {
+        return -1
+      }
+      j += 1
+    } else {
+      let value_start = j
+      while j < n &&
+            chars[j] != ' ' &&
+            chars[j] != '\t' &&
+            chars[j] != '>' &&
+            chars[j] != '<' &&
+            chars[j] != '\n' &&
+            chars[j] != '"' &&
+            chars[j] != '\'' {
+        j += 1
+      }
+      if j == value_start {
+        return -1
+      }
+    }
+    attributes += 1
+    // Attributes are separated by whitespace (or end the tag).
+    if j < n &&
+      chars[j] != '>' &&
+      chars[j] != ' ' &&
+      chars[j] != '\t' &&
+      chars[j] != '/' {
+      return -1
+    }
+    while j < n && (chars[j] == ' ' || chars[j] == '\t') {
+      j += 1
+    }
+    if j + 1 < n && chars[j] == '/' && chars[j + 1] == '>' {
+      return if attributes > 0 { j + 2 } else { -1 }
+    }
+  } nobreak {
+    -1
+  }
+}
+
+///|
+/// Remove simple markup (`<i>...</i>`, `<font ...>`, ASS `{\pos(...)}`)
+/// and decode HTML entities (`&amp;` -> `&`, `&nbsp;` -> a space) so
+/// length and reading-speed checks measure what a viewer actually
+/// reads. Literal text that merely contains `<`/`>` (`I <3 you`,
+/// `<b and c>`, `use {curly} braces`) stays visible; see `scan_tag`
+/// for exactly what counts as a tag. Runs in linear time.
 pub fn visible_text(text : String) -> String {
-  // Only tag-shaped spans are markup: `<` + optional `/` + ASCII letter
-  // ... `>` (i, b, font, v, c, ruby, timestamps `<00:00:01.000>`), and
-  // ASS override blocks `{\...}`. Literal text such as `3 < 5 > 2`,
-  // `I <3 you` or `use {curly} braces` stays visible instead of being
-  // swallowed, which would corrupt strip/convert and blind the checks.
   let chars = text.to_array()
   let out = StringBuilder()
   let mut i = 0
+  // Once an ASS override scan reaches end-of-text without a `}`, no
+  // later `{\` can close either; remembering that keeps a text full
+  // of unclosed `{\` linear instead of rescanning to the end each time.
+  let mut ass_never_closes = false
   while i < chars.length() {
     let c = chars[i]
-    if c == '<' && i + 1 < chars.length() {
-      let n = chars[i + 1]
-      let tag_like = (n >= 'a' && n <= 'z') ||
-        (n >= 'A' && n <= 'Z') ||
-        n.is_ascii_digit() ||
-        (
-          n == '/' &&
-          i + 2 < chars.length() &&
-          (
-            (chars[i + 2] >= 'a' && chars[i + 2] <= 'z') ||
-            (chars[i + 2] >= 'A' && chars[i + 2] <= 'Z')
-          )
-        )
-      if tag_like {
-        let mut j = i + 1
-        while j < chars.length() && chars[j] != '>' && chars[j] != '\n' {
-          j += 1
-        }
-        if j < chars.length() && chars[j] == '>' {
-          i = j + 1
-          continue
-        }
+    if c == '<' {
+      let end = scan_tag(chars, i)
+      if end > i {
+        i = end
+        continue
       }
       out.write_char(c)
       i += 1
-    } else if c == '{' && i + 1 < chars.length() && chars[i + 1] == '\\' {
-      let mut j = i + 1
-      while j < chars.length() && chars[j] != '}' && chars[j] != '\n' {
+    } else if c == '{' &&
+      i + 1 < chars.length() &&
+      chars[i + 1] == '\\' &&
+      !ass_never_closes {
+      let mut j = i + 2
+      while j < chars.length() &&
+            chars[j] != '}' &&
+            chars[j] != '\n' &&
+            chars[j] != '{' {
         j += 1
       }
       if j < chars.length() && chars[j] == '}' {
         i = j + 1
         continue
+      }
+      if j >= chars.length() {
+        ass_never_closes = true
       }
       out.write_char(c)
       i += 1
@@ -53,7 +328,10 @@ pub fn visible_text(text : String) -> String {
       i += 1
     }
   }
-  out.to_string()
+  // Entities decode after markup removal, so `&lt;i&gt;` becomes the
+  // literal text `<i>` a viewer sees (counted as three characters),
+  // while a real `<i>` tag above was already stripped.
+  decode_html_entities(out.to_string())
 }
 
 ///|
@@ -94,7 +372,7 @@ fn grapheme_count_visible(visible : String) -> Int32 {
   let mut ri_pending = false // an unpaired regional indicator is open
   let mut prev_cp = -1
   for c in chars {
-    if is_space(c) {
+    if is_qc_space(c) {
       prev_zwj = false
       ri_pending = false
       prev_cp = -1
@@ -178,8 +456,8 @@ pub fn visible_display_width(text : String) -> Int32 {
   let mut ri_pending = false
   for c in chars {
     let cp = c.to_int()
-    if is_space(c) {
-      width += 1
+    if is_qc_space(c) {
+      width += if cp == 0x3000 { 2 } else { 1 }
       prev_zwj = false
       ri_pending = false
       continue
@@ -297,8 +575,8 @@ fn timing_diagnostics(
         } else {
           max_end
         }
-        let amount = overlap_end - cue.start_ms
-        if amount > 0 {
+        let amount = overlap_end.to_int64() - cue.start_ms.to_int64()
+        if amount > (0).to_int64() {
           per_cue[max_pos].push(
             diagnostic(
               cues[max_pos].index,
@@ -308,13 +586,15 @@ fn timing_diagnostics(
             ),
           )
         }
-      } else if cue.start_ms - max_end < options.min_gap_ms {
+      } else if cue.start_ms.to_int64() - max_end.to_int64() <
+        options.min_gap_ms.to_int64() {
+        let gap = cue.start_ms.to_int64() - max_end.to_int64()
         per_cue[max_pos].push(
           diagnostic(
             cues[max_pos].index,
             Warning,
             "gap_too_small",
-            "gap to cue \{cue.index} is \{cue.start_ms - max_end}ms, below \{options.min_gap_ms}ms",
+            "gap to cue \{cue.index} is \{gap}ms, below \{options.min_gap_ms}ms",
           ),
         )
       }
@@ -331,23 +611,33 @@ fn timing_diagnostics(
 /// Run quality checks over parsed cues. Diagnostics are returned in cue
 /// order; an empty array means the subtitles passed every rule.
 /// Overlap and gap are judged in start-time order against the latest
-/// end seen so far, so non-adjacent and unsorted overlaps are caught;
-/// `out_of_order` still reports input-order inversions separately.
+/// end seen so far, so non-adjacent and unsorted overlaps are caught.
+/// `out_of_order` is judged in input order against the latest start
+/// seen so far (not just the previous cue), so every cue that starts
+/// before some earlier cue is reported, attached to that cue. Blank
+/// lines (empty, whitespace-only or markup-only, anywhere in the cue)
+/// are not display lines and do not count towards `max_lines`;
+/// `line_too_long` messages carry the 1-based line number within the
+/// cue text. Durations are computed in Int64, so a cue spanning
+/// nearly the whole Int32 millisecond range cannot wrap negative.
 pub fn validate(
   cues : Array[Cue],
   options~ : QcOptions = QcOptions::default(),
 ) -> Array[Diagnostic] {
   let out : Array[Diagnostic] = []
   let timing = timing_diagnostics(cues, options)
+  let mut max_start = 0
+  let mut max_start_index = 0
+  let mut seen_any = false
   for i in 0..<cues.length() {
     let cue = cues[i]
-    let duration = cue.end_ms - cue.start_ms
+    let duration = cue.end_ms.to_int64() - cue.start_ms.to_int64()
     if cue.start_ms < 0 {
       out.push(
         diagnostic(cue.index, Error, "negative_start", "cue starts before 0ms"),
       )
     }
-    if duration <= 0 {
+    if duration <= (0).to_int64() {
       out.push(
         diagnostic(
           cue.index,
@@ -357,7 +647,7 @@ pub fn validate(
         ),
       )
     } else {
-      if duration < options.min_duration_ms {
+      if duration < options.min_duration_ms.to_int64() {
         out.push(
           diagnostic(
             cue.index,
@@ -367,7 +657,7 @@ pub fn validate(
           ),
         )
       }
-      if duration > options.max_duration_ms {
+      if duration > options.max_duration_ms.to_int64() {
         out.push(
           diagnostic(
             cue.index,
@@ -382,7 +672,7 @@ pub fn validate(
       // (Truncating cps to tenths missed 41 chars / 2040ms at limit 20,
       // and Int32 multiplication wrapped on huge texts.)
       if chars.to_int64() * 1000 >
-        options.max_chars_per_second.to_int64() * duration.to_int64() {
+        options.max_chars_per_second.to_int64() * duration {
         out.push(
           diagnostic(
             cue.index,
@@ -396,35 +686,36 @@ pub fn validate(
     if visible_char_count(cue.text) == 0 {
       out.push(diagnostic(cue.index, Error, "empty_text", "cue has no text"))
     }
-    // Trailing blank lines are not display lines.
+    // Blank lines anywhere (leading, interior or trailing) are not
+    // display lines. A line with no visible characters -- empty,
+    // whitespace-only (including U+3000) or markup-only -- is blank.
+    // Line numbers in messages are the original 1-based positions.
     let raw_lines = split_lines(cue.text)
-    let mut line_count = raw_lines.length()
-    while line_count > 0 && raw_lines[line_count - 1].length() == 0 {
-      line_count -= 1
+    let mut display_lines = 0
+    for line in raw_lines {
+      if visible_char_count(line) > 0 {
+        display_lines += 1
+      }
     }
-    let text_lines : Array[String] = []
-    for li in 0..<line_count {
-      text_lines.push(raw_lines[li])
-    }
-    if text_lines.length() > options.max_lines {
+    if display_lines > options.max_lines {
       out.push(
         diagnostic(
           cue.index,
           Warning,
           "too_many_lines",
-          "\{text_lines.length()} lines, above \{options.max_lines}",
+          "\{display_lines} lines, above \{options.max_lines}",
         ),
       )
     }
-    for line in text_lines {
-      let line_chars = visible_char_count(line)
+    for li in 0..<raw_lines.length() {
+      let line_chars = visible_char_count(raw_lines[li])
       if line_chars > options.max_line_chars {
         out.push(
           diagnostic(
             cue.index,
             Warning,
             "line_too_long",
-            "line has \{line_chars} visible chars, above \{options.max_line_chars}",
+            "line \{li + 1} has \{line_chars} visible chars, above \{options.max_line_chars}",
           ),
         )
       }
@@ -432,16 +723,21 @@ pub fn validate(
     for d in timing[i] {
       out.push(d)
     }
-    if i + 1 < cues.length() && cues[i + 1].start_ms < cue.start_ms {
+    if seen_any && cue.start_ms < max_start {
       out.push(
         diagnostic(
           cue.index,
           Error,
           "out_of_order",
-          "cue \{cues[i + 1].index} starts before this cue",
+          "starts \{max_start.to_int64() - cue.start_ms.to_int64()}ms before cue \{max_start_index}",
         ),
       )
     }
+    if !seen_any || cue.start_ms > max_start {
+      max_start = cue.start_ms
+      max_start_index = cue.index
+    }
+    seen_any = true
   }
   out
 }

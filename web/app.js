@@ -106,6 +106,29 @@ intro
 第二条 <00:00:05.000>带时间戳标签
 `,
   },
+  regions: {
+    name: "regions.vtt",
+    text: `WEBVTT - region and style demo
+Kind: captions
+Language: zh-CN
+
+STYLE
+::cue { background: rgba(0,0,0,0.75); color: #fff }
+::cue(.highlight) { color: #ffd75e }
+
+REGION
+id:fred width:40% lines:3 regionanchor:0%,100% viewportanchor:10%,90% scroll:up
+
+NOTE
+Region + STYLE preservation demo for --preserve / --inspect.
+
+00:00:01.000 --> 00:00:03.500 region:fred align:start
+<c.highlight>区域字幕</c>，样式与区域定义都会保留。
+
+00:00:04.000 --> 00:00:06.500
+普通 cue，往返不丢 STYLE / REGION / NOTE。
+`,
+  },
   longline: {
     name: "long-line.srt",
     text: `1
@@ -576,9 +599,7 @@ function render(inputText) {
   renderCues(r);
   renderSpec(r);
   renderFix(r);
-  $("convert-preview").textContent = hasCues
-    ? r.converted[exportFormat.convert]
-    : "（暂无内容：载入示例或粘贴字幕后，这里显示转换结果）";
+  renderConvert(r);
   $("report-preview").textContent = hasCues || r.issues.length
     ? r.markdown
     : "（暂无报告：载入示例或粘贴字幕后，这里显示 Markdown 质检报告）";
@@ -940,6 +961,35 @@ function renderFix(r) {
     : "（暂无内容：载入示例或粘贴字幕后，这里显示修复后的字幕）";
 }
 
+// 格式转换：目标格式与输入相同时走保真重渲染（桥接的 preserved，
+// 库的 to_ass_document / to_vtt_document / to_srt_detailed，保留
+// 样式/settings/STYLE/REGION/NOTE/源编号等结构）；跨格式只能走扁平
+// 模型（converted），有损——只保留时间与文本。预览、复制、下载三者
+// 始终是同一份文本。
+const PRESERVED_FN = {
+  ass: "to_ass_document", vtt: "to_vtt_document", srt: "to_srt_detailed",
+};
+function convertOutput(r) {
+  const target = exportFormat.convert;
+  if (r.preserved && r.preserved.format === target && r.preserved.text)
+    return { text: r.preserved.text, preserved: true };
+  return { text: r.converted[target], preserved: false };
+}
+function renderConvert(r) {
+  const hasCues = r.cues.length > 0;
+  const out = convertOutput(r);
+  $("convert-preview").textContent = hasCues
+    ? out.text
+    : "（暂无内容：载入示例或粘贴字幕后，这里显示转换结果）";
+  $("convert-note").innerHTML = !hasCues
+    ? "同格式为保真重渲染（保留样式/settings 等文档结构）；跨格式为扁平转换（有损，只保留时间与文本）。不修复时间轴；ASS 时间精度为百分之一秒。"
+    : out.preserved
+      ? `同格式保真重渲染（库的 <code>${PRESERVED_FN[exportFormat.convert]}</code>）：保留样式表、cue settings/identifier、STYLE/REGION/NOTE、源编号/坐标等文档结构，规范化输出（非字节原样），不修复时间轴。`
+      : `跨格式扁平转换（有损，库的 <code>to_${exportFormat.convert}</code>）：只保留时间与文本，会丢 ASS 样式表、WebVTT settings/identifier/STYLE/REGION/NOTE、SRT 源编号/坐标等格式专有结构；切回与输入相同的格式可保真下载。不修复时间轴；ASS 时间精度为百分之一秒。`;
+  $("download-convert").textContent = out.preserved && hasCues
+    ? "⬇ 下载保真版" : "⬇ 下载（扁平）";
+}
+
 function renderAlign() {
   if (!engine) return;
   const secondary = $("align-input").value;
@@ -1051,6 +1101,7 @@ function loadExample(key) {
   // previous example's preset cannot hide its diagnostics.
   const EXAMPLE_PRESETS = { messy: "zh", clean: "default", vtt: "default",
     ass: "default", styled: "default", settings: "default",
+    regions: "default",
     longline: "zh", markup: "default" };
   applyPreset(ex.preset || EXAMPLE_PRESETS[key] || "zh");
   loadText(ex.text, ex.name);
@@ -1217,11 +1268,14 @@ function init() {
     toast("已用修复结果替换输入，可继续质检");
   });
   $("download-convert").addEventListener("click", () => {
-    if (result) download(`${fileBaseName}.${exportFormat.convert}`,
-      result.converted[exportFormat.convert]);
+    if (!result) return;
+    const out = convertOutput(result);
+    download(out.preserved
+      ? `${fileBaseName}.preserved.${exportFormat.convert}`
+      : `${fileBaseName}.${exportFormat.convert}`, out.text);
   });
   $("copy-convert").addEventListener("click", () => {
-    if (result) copyText(result.converted[exportFormat.convert], "转换结果");
+    if (result) copyText(convertOutput(result).text, "转换结果");
   });
   $("copy-report").addEventListener("click", () => {
     if (result) copyText(result.markdown, " Markdown 报告");

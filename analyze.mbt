@@ -1,25 +1,74 @@
 ///|
+/// True for a WebVTT header line: exactly `WEBVTT`, or `WEBVTT`
+/// followed by a space/tab and header text. `WEBVTTXYZ` is not a
+/// header (it is ordinary text that happens to start with those
+/// letters).
+fn is_webvtt_header(line : String) -> Bool {
+  line == "WEBVTT" || line.has_prefix("WEBVTT ") || line.has_prefix("WEBVTT\t")
+}
+
+///|
 /// Detect the subtitle format of `source` without fully parsing it:
 /// `"ass"` when an `[Events]` section (or `[Script Info]` plus
 /// `Dialogue:` lines) is present, `"vtt"` for a `WEBVTT` header,
 /// `"srt"` when a timing line (`-->`) is present, else `"unknown"`.
-/// The detection mirrors `parse_subtitles`, so the two never disagree
-/// about which parser a document goes through.
+///
+/// ASS markers only count when they appear before any timing line /
+/// WebVTT header, which is where a real ASS document puts them -- an
+/// `[Events]` line inside SRT/VTT cue text (a tutorial about ASS,
+/// say) is content, not a section. Once a marker has appeared,
+/// though, a later `-->` (inside a `Title:` or a `Dialogue:` line)
+/// no longer vetoes it: the document already identified itself.
+/// The WebVTT header must be `WEBVTT` alone or followed by
+/// whitespace; `WEBVTTXYZ` does not make a document WebVTT.
 pub fn detect_format(source : String) -> String {
   let lines = split_lines(source)
   let mut has_timing = false
   let mut first_content = ""
+  let mut has_events = false
+  let mut has_script_info = false
+  let mut has_dialogue = false
+  // Set when a timing line / WebVTT header appears before any ASS
+  // marker: from then on, marker-looking lines are cue text.
+  let mut ass_vetoed = false
   for line in lines {
-    if first_content.length() == 0 && line.length() > 0 {
+    if line.length() == 0 {
+      continue
+    }
+    if first_content.length() == 0 {
       first_content = line
     }
-    if find_arrow(line) >= 0 {
+    let arrow = find_arrow(line) >= 0
+    if arrow {
       has_timing = true
     }
+    if !ass_vetoed {
+      if arrow || is_webvtt_header(line) {
+        if !has_events && !has_script_info && !has_dialogue {
+          ass_vetoed = true
+        }
+        // A marker already seen stands; keep collecting markers
+        // (Dialogue lines routinely contain `-->` in their text).
+      } else {
+        // Same section-name normalisation as the parser, so
+        // `[ Events ]` / `[ScriptInfo]` count here too.
+        let section = match ass_section_name(line) {
+          Some(name) => normalize_ass_section_name(name)
+          None => ""
+        }
+        if section == "events" {
+          has_events = true
+        } else if section == "scriptinfo" {
+          has_script_info = true
+        } else if lower_ascii(line).has_prefix("dialogue:") {
+          has_dialogue = true
+        }
+      }
+    }
   }
-  if looks_like_ass(lines) {
+  if !ass_vetoed && (has_events || (has_script_info && has_dialogue)) {
     "ass"
-  } else if first_content.has_prefix("WEBVTT") {
+  } else if is_webvtt_header(first_content) {
     "vtt"
   } else if has_timing {
     "srt"
@@ -62,13 +111,15 @@ pub fn stats(cues : Array[Cue]) -> SubtitleStats {
     if i == 0 || cue.end_ms > last_end {
       last_end = cue.end_ms
     }
-    let duration = cue.end_ms - cue.start_ms
+    // Int64: end - start can exceed Int32 for extreme cues and must
+    // not wrap negative (which would drop the cue from the rates).
+    let duration = cue.end_ms.to_int64() - cue.start_ms.to_int64()
     let chars = visible_char_count(cue.text)
     chars_total += chars.to_int64()
-    if duration > 0 {
-      on_screen += duration.to_int64()
+    if duration > (0).to_int64() {
+      on_screen += duration
       timed_chars += chars.to_int64()
-      let cps64 = chars.to_int64() * 10000 / duration.to_int64()
+      let cps64 = chars.to_int64() * 10000 / duration
       let cps_x10 = if cps64 > (2147483647).to_int64() {
         2147483647
       } else {

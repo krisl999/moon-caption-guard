@@ -19,11 +19,11 @@
     <svg class="logo" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path d="M68 12a42 42 0 1 0 20 66A34 34 0 0 1 68 12z" fill="currentColor"/><circle cx="76" cy="24" r="5" fill="currentColor" opacity=".65"/><circle cx="86" cy="42" r="3.4" fill="currentColor" opacity=".45"/></svg>
     <div>
       <h1>MoonCaptionGuard <span class="brand-sub">字幕质检工作室</span></h1>
-      <p>纯 MoonBit 库编译到 JS · 解析 / 质检 / 自动修复 / 三格式互转 / 规范详情 · 全部在浏览器本地运行，文件不上传</p>
+      <p>纯 MoonBit 库编译到 JS · 解析 / 质检 / 自动修复 / 三格式互转 / 同格式保真重渲染 / 规范详情 · 全部在浏览器本地运行，文件不上传</p>
     </div>
   </div>
   <div class="badges" aria-label="版本与运行状态">
-    <span class="badge badge-amber">v1.1.0</span>
+    <span class="badge badge-amber">v1.2.0</span>
     <span class="badge" id="engine-badge" role="status">引擎加载中…</span>
     <span class="badge badge-ok">离线可用</span>
   </div>
@@ -45,6 +45,7 @@
       <button type="button" data-example="clean" class="chip" aria-pressed="false">干净 SRT</button>
       <button type="button" data-example="vtt" class="chip" aria-pressed="false">WebVTT</button>
       <button type="button" data-example="settings" class="chip" aria-pressed="false">VTT 设置</button>
+      <button type="button" data-example="regions" class="chip" aria-pressed="false">VTT 区域/样式</button>
       <button type="button" data-example="ass" class="chip" aria-pressed="false">ASS</button>
       <button type="button" data-example="styled" class="chip" aria-pressed="false">ASS 样式</button>
       <button type="button" data-example="longline" class="chip" aria-pressed="false">长行拆行</button>
@@ -189,6 +190,9 @@
         <div id="fix-summary" class="fix-summary"></div>
         <h3 class="subhead">变更日志 <span class="meta">库的 <code>auto_fix_with_report</code> 等原样返回，中文为对照翻译</span></h3>
         <ol id="change-list" class="change-list"></ol>
+        <p class="hint">修复结果走扁平模型导出（有损）：只保留时间与文本，会丢 ASS 样式表、WebVTT
+          settings/identifier/STYLE/REGION/NOTE、SRT 源编号/坐标等格式专有结构。只想原样保留结构时，
+          用「格式转换」页的同格式保真下载（不修复时间轴）。</p>
         <div class="export-bar">
           <div class="btn-row" data-format-group="fix" role="group" aria-label="修复结果导出格式">
             <button type="button" class="chip chip-active" data-format="srt" aria-pressed="true">SRT</button>
@@ -205,7 +209,7 @@
       </div>
 
       <div class="tab-page" id="page-convert" role="tabpanel" aria-labelledby="tab-convert" tabindex="0" hidden>
-        <p class="hint">原样转换：只换格式，不修复时间轴（库的 <code>to_srt</code> / <code>to_vtt</code> / <code>to_ass</code>）。ASS 时间精度为百分之一秒。</p>
+        <p class="hint" id="convert-note">同格式为保真重渲染（保留样式/settings 等文档结构）；跨格式为扁平转换（有损，只保留时间与文本）。不修复时间轴；ASS 时间精度为百分之一秒。</p>
         <div class="export-bar">
           <div class="btn-row" data-format-group="convert" role="group" aria-label="转换目标格式">
             <button type="button" class="chip chip-active" data-format="srt" aria-pressed="true">SRT</button>
@@ -214,7 +218,7 @@
           </div>
           <div class="btn-row">
             <button type="button" class="btn btn-ghost" id="copy-convert">复制</button>
-            <button type="button" class="btn btn-primary" id="download-convert">⬇ 下载</button>
+            <button type="button" class="btn btn-primary" id="download-convert">⬇ 下载（扁平）</button>
           </div>
         </div>
         <pre class="preview" id="convert-preview" tabindex="0" aria-label="格式转换预览"></pre>

@@ -8,7 +8,7 @@
 重叠、闪现、单行过长、阅读速度过快等问题。MoonCaptionGuard 把这些检查做成
 可复用的库和命令行工具，可接入 CI 流水线，在字幕发布前自动拦截。
 
-## 当前能力（v1.1.0）
+## 当前能力（v1.2.0）
 
 - 解析 SRT 与 WebVTT（自动识别 `WEBVTT` 头，支持 cue 标识、cue settings、
   `NOTE` / `STYLE` / `REGION` 块）；格式错误按块报告，不中断整体解析。
@@ -18,8 +18,9 @@
   `\N` 转为换行；格式错误按行号报告。
 - 时间戳解析与格式化：`HH:MM:SS,mmm`、`HH:MM:SS.mmm`、`MM:SS.mmm`，
   以及 ASS 的 `H:MM:SS.cc`（百分之一秒）。
-- 质检规则（阈值可配置，见 `QcOptions`）：
-  - 非正时长、空文本、时间重叠、顺序错误（error）
+- 质检规则（十一类诊断，阈值可配置，见 `QcOptions`）：
+  - 非正时长、空文本、时间重叠、顺序错误、负开始时间
+    `negative_start`（error）
   - 时长过短 / 过长、间隔过小、阅读速度过快（可见字符/秒）、
     行数过多、单行过长（warning）
 - 可见文本统计：忽略 `<i>` 等简单标记与 ASS `{\...}` 覆盖标签后按
@@ -38,15 +39,18 @@
   开始、把时长补到最小值（修复非正时长与闪现）、重叠或间隔不足时把
   后一条整体后移并保持其时长（不截断前一条，推移可级联）、重新编号；
   带 report 的版本返回逐条变更说明。修复后不再有重叠、间隔过小、
-  非正时长、时长过短与顺序错误诊断。
+  非正时长、时长过短、顺序错误与负开始时间（`negative_start`）诊断。
 - 中文阅读速度预设 `QcOptions::chinese_preset()`：按汉字信息密度设定
   10 字/秒、单行 18 字、最短显示 1 秒、最小间隔 100ms（参考流媒体
   中文 timed-text 常用范围），影视可收紧到 9 字/秒。
 - Markdown 质检报告：汇总 cue 数、解析问题、error/warning 数与逐条诊断
   （稳定机器可读 `code` + 人类可读说明），适合贴进 CI 日志或 issue。
-- 命令行工具（`cmd/main`，native）：检查 / 修复 / 转换 / 统计四种模式，
-  读文件或 stdin，支持预设、阈值覆盖、整体平移、双语对齐检查，
-  JSON / SARIF 报告与 0/1/2 退出码，可直接做 CI 门禁（见下）。
+- 命令行工具（`cmd/main`，native）：检查 / 修复（`--fix`）/ 转换
+  （`--format`）/ 统计（`--info`）/ 规范详情（`--inspect`，另有
+  `--styles` / `--settings`）/ 保真重渲染（`--preserve`）/ 双语对齐
+  （`--compare`）/ 内置演示（`--demo` 或无参数）等模式，读文件或
+  stdin，支持预设、阈值覆盖、整体平移与帧率缩放，JSON / SARIF
+  报告与 0/1/2 退出码，可直接做 CI 门禁（见下）。
 - 格式识别 `detect_format`、统计 `stats`（cue 数、总时长、平均/最快
   阅读速度）、双语对齐检查 `align_check`（两条字幕轨的 cue 对应与
   缺失/多余检测）、过长行拆行 `wrap_lines`（按标点断行）、
@@ -69,7 +73,10 @@
   编解码；BOM/CRLF/lone-CR 边界处理。
 - 网页演示（`web/`）：真用 MoonBit 编译到 JS 调用本库（非 JS 复刻），
   浏览器打开 `web/index.html` 即可粘贴/拖入字幕、质检、修复、
-  转换、下载，离线可用、无外部依赖。重建见 `web/build.sh`。
+  转换、下载，离线可用、无外部依赖。格式转换页同格式提供保真
+  重渲染下载（保留样式/settings/STYLE/REGION/NOTE 等结构）；
+  跨格式转换与修复结果导出走扁平模型（有损，会丢格式专有结构，
+  页面上有明确提示）。重建见 `web/build.sh`。
 - 文档级往返保真（`document.mbt`）：`to_ass_document` /
   `to_vtt_document` / `to_srt_detailed` 把 spec 层结构完整写回——
   ASS 样式表、事件元数据、Comment、其余 Script Info 行与
@@ -106,7 +113,7 @@ moon run cmd/main --target native -- examples/messy.srt
 ## 快速开始
 
 ```bash
-moon test --target all   # 运行测试（115 个）
+moon test --target all   # 运行测试（138 个）
 moon run cmd/main --target native -- --help          # CLI 帮助
 moon run cmd/main --target native -- examples/messy.srt   # 质检（有问题退出码 1）
 moon run cmd/main --target native                    # 无参数运行内置演示
@@ -135,6 +142,11 @@ moon run cmd/main --target native -- --fix --extend --strip-markup --remove-empt
 moon run cmd/main --target native -- --scale 23976/25000 subs.srt
 # 保真重渲染：保留样式/settings/编号等文档结构（不与修复类参数组合）
 moon run cmd/main --target native -- --preserve -o out.ass subs.ass
+# 规范详情：ASS 样式/事件/覆盖标签、VTT settings/voice、SRT 编号/坐标（--json 出 JSON）
+moon run cmd/main --target native -- --inspect subs.ass
+moon run cmd/main --target native -- --styles subs.ass     # 只看 ASS 样式表
+moon run cmd/main --target native -- --settings subs.vtt   # 只看 VTT cue settings
+moon run cmd/main --target native -- --demo                # 内置演示（同无参数）
 # stdin 输入
 cat subs.vtt | moon run cmd/main --target native -- --json -
 ```
@@ -169,13 +181,13 @@ println(@moon_caption_guard.to_srt(fixed.cues))
   去标记与去空 cue
 - `render.mbt` — SRT / WebVTT / ASS 导出、JSON/SARIF 诊断、Markdown 报告
 - `analyze.mbt` — 格式识别、统计、双语对齐检查
-- `cmd/main/` — 命令行工具（检查/修复/转换/统计，native；无参数跑演示）
+- `cmd/main/` — 命令行工具（检查/修复/转换/统计/规范详情/保真，native；无参数跑演示）
 - `examples/` — 示例字幕（待修复、干净、中英对齐、长行拆行样本）
 - `spec.mbt` — 规范深度层：ASS 样式表/事件元数据/覆盖标签、
   WebVTT cue settings/voice/时间戳标签、SRT 坐标、实体转义
 - `web/` — 网页演示（MoonBit 编译到 JS，浏览器直接打开 `web/index.html`）
 - `document.mbt` — 文档级往返保真渲染（三格式结构完整写回）
-- 测试共 115 个：黑盒（含 `document_test.mbt` 往返、
+- 测试共 138 个：104 个黑盒用例（含 `document_test.mbt` 往返、
   `overflow_test.mbt` 溢出边界、`v11_test.mbt`）+ 34 条属性/模糊测试
   （每条 200–500 个确定性随机案例，合计约 1 万案例/target）
 
@@ -202,6 +214,7 @@ Windows 上运行 `moon check --deny-warn`、格式检查、`moon build` 与
 - [x] 可复现基准（`bench/`）与架构/规范覆盖文档（`docs/`）
 - [x] 文档级往返保真 + CLI `--preserve`、超宽数值溢出守卫
 - [x] STYLE/REGION/NOTE 与 Script Info 保真、非相邻重叠扫描、字素计数
+- [x] 网页同格式保真下载与扁平有损提示、`regions.vtt` 一键样本（v1.2.0）
 - [ ] 发布到 mooncakes.io（元数据与发布包已备好，待账号发布）
 
 ## 许可证

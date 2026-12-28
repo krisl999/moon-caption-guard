@@ -14,11 +14,17 @@
 //     "min_duration_ms,max_duration_ms,min_gap_ms,max_cps,max_line_chars,max_lines"
 //   flagsCsv: comma list drawn from "wrap,extend,strip,empty"
 //   returns a JSON string: format, parse issues, cues, diagnostics,
-//   stats, Markdown/JSON/SARIF reports, plain format conversions, the
-//   repaired cue list with its change log and re-validation, and a
-//   `spec` object with the structured spec layer (ASS styles/events/
-//   override tags, WebVTT identifiers/settings/voices/inline
-//   timestamps, SRT numbering/coordinates) from spec.mbt.
+//   stats, Markdown/JSON/SARIF reports, plain (flat, lossy) format
+//   conversions, a `preserved` object ({format, text}) with the
+//   same-format fidelity re-render from document.mbt
+//   (`to_ass_document` / `to_vtt_document` / `to_srt_detailed`, so
+//   styles/settings/STYLE/REGION/NOTE/numbering survive; empty text
+//   when the format is unknown), the repaired cue list with its
+//   change log and re-validation, and a `spec` object with the
+//   structured spec layer (ASS styles/events/override tags, WebVTT
+//   identifiers/settings/voices/inline timestamps, SRT
+//   numbering/coordinates) from spec.mbt. The repair pipeline order
+//   is scale, shift, auto_fix, strip, remove-empty, extend, wrap.
 // align(primaryText, secondaryText) returns alignment JSON.
 // presets() returns every QcOptions preset's thresholds as JSON, so the
 // page never hard-codes numbers that could drift from the library.
@@ -190,6 +196,24 @@ fn renders_json(cues : Array[@lib.Cue]) -> String {
 }
 
 ///|
+/// Same-format fidelity re-render (document.mbt): the input parsed
+/// through the spec layer and written back with its document
+/// structure intact — ASS styles/events/comments, WebVTT
+/// header/identifiers/settings/STYLE/REGION/NOTE, SRT source
+/// numbering/coordinates. Normalized output, not byte-identical;
+/// no repair is applied. Unknown formats yield empty text.
+fn preserved_json(text : String) -> String {
+  let format = @lib.detect_format(text)
+  let rendered = match format {
+    "ass" => @lib.to_ass_document(@lib.parse_ass_document(text))
+    "vtt" => @lib.to_vtt_document(@lib.parse_vtt_document(text))
+    "srt" => @lib.to_srt_detailed(@lib.parse_srt_detailed(text))
+    _ => ""
+  }
+  "{\"format\":\{q(format)},\"text\":\{q(rendered)}}"
+}
+
+///|
 fn parse_int(raw : String) -> Int32? {
   let chars = raw.to_array()
   if chars.length() == 0 {
@@ -312,7 +336,7 @@ fn ass_spec_json(text : String) -> String {
       "\"bold\":\{bool_json(style.bold)},\"italic\":\{bool_json(style.italic)}," +
       "\"underline\":\{bool_json(style.underline)}," +
       "\"strikeOut\":\{bool_json(style.strike_out)}," +
-      "\"scaleX\":\{style.scale_x},\"scaleY\":\{style.scale_y}," +
+      "\"scaleX\":\{style.scale_x_x100},\"scaleY\":\{style.scale_y_x100}," +
       "\"borderStyle\":\{style.border_style}," +
       "\"outlineX100\":\{style.outline_x100}," +
       "\"shadowX100\":\{style.shadow_x100}," +
@@ -442,18 +466,19 @@ fn analyze(
   let options = options_from_csv(thresholds_csv)
   let outcome = @lib.parse_subtitles(text)
   let diags = @lib.validate(outcome.cues, options~)
-  // Repair pipeline, mirroring the CLI's documented order: shift,
-  // scale, auto_fix, strip markup, drop empty cues, extend fast cues,
-  // wrap long lines.
+  // Repair pipeline, in the documented fixed order: scale, shift,
+  // auto_fix, strip markup, drop empty cues, extend fast cues, wrap
+  // long lines. (Scale before shift, so the shift is applied in the
+  // target frame rate's timeline, not scaled along with the cues.)
   let changes : Array[String] = []
   let mut input_cues = outcome.cues
-  if shift_ms != 0 {
-    input_cues = @lib.shift(input_cues, shift_ms)
-    changes.push("shifted all timestamps by \{shift_ms}ms")
-  }
   if scale_num > 0 && scale_den > 0 && scale_num != scale_den {
     input_cues = @lib.scale_timing(input_cues, scale_num, scale_den)
     changes.push("scaled all timestamps by \{scale_num}/\{scale_den}")
+  }
+  if shift_ms != 0 {
+    input_cues = @lib.shift(input_cues, shift_ms)
+    changes.push("shifted all timestamps by \{shift_ms}ms")
   }
   let fixed = @lib.auto_fix_with_report(input_cues, options~)
   let mut cues = fixed.cues
@@ -506,6 +531,7 @@ fn analyze(
   let sarif = @lib.diagnostics_sarif(outcome, diags, uri="subtitles")
   out.write_string("\"sarif\":\{q(sarif)},")
   out.write_string("\"converted\":\{renders_json(outcome.cues)},")
+  out.write_string("\"preserved\":\{preserved_json(text)},")
   out.write_string("\"spec\":\{spec_json(text)},")
   out.write_string("\"fixed\":{")
   out.write_string("\"cues\":\{cues_json(cues)},")

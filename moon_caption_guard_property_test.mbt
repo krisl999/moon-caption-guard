@@ -1406,6 +1406,8 @@ fn prop_expected_diagnostics(
 ) -> Array[(Int32, String, Bool)] {
   let expected : Array[(Int32, String, Bool)] = []
   let timing = prop_timing_diagnostics(cues, options)
+  let mut max_start = 0
+  let mut seen_any = false
   for i in 0..<cues.length() {
     let cue = cues[i]
     let duration = cue.end_ms - cue.start_ms
@@ -1429,14 +1431,11 @@ fn prop_expected_diagnostics(
     if @moon_caption_guard.visible_char_count(cue.text) == 0 {
       expected.push((cue.index, "empty_text", true))
     }
-    let all_lines = prop_lines(cue.text)
-    let mut line_count = all_lines.length()
-    while line_count > 0 && all_lines[line_count - 1].length() == 0 {
-      line_count -= 1
-    }
     let lines : Array[String] = []
-    for li in 0..<line_count {
-      lines.push(all_lines[li])
+    for line in prop_lines(cue.text) {
+      if @moon_caption_guard.visible_char_count(line) > 0 {
+        lines.push(line)
+      }
     }
     if lines.length() > options.max_lines {
       expected.push((cue.index, "too_many_lines", false))
@@ -1451,9 +1450,13 @@ fn prop_expected_diagnostics(
     for d in timing[i] {
       expected.push(d)
     }
-    if i + 1 < cues.length() && cues[i + 1].start_ms < cue.start_ms {
+    if seen_any && cue.start_ms < max_start {
       expected.push((cue.index, "out_of_order", true))
     }
+    if !seen_any || cue.start_ms > max_start {
+      max_start = cue.start_ms
+    }
+    seen_any = true
   }
   expected
 }

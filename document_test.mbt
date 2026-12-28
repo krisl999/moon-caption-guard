@@ -142,7 +142,9 @@ test "ASS times round to centiseconds and raw newlines become \\N" {
         is_comment: false,
       },
     ],
+    other_styles: [],
     other_events: [],
+    extra_sections: [],
     issues: [],
   }
   let rendered = @moon_caption_guard.to_ass_document(doc)

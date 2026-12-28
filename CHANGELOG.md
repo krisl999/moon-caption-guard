@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.2.0
+
+- ASS document fidelity completed: `[Fonts]` / `[Graphics]` / unknown
+  and Aegisub sections preserved verbatim (`AssDocument.extra_sections`,
+  `AssRawSection`), unknown/bad style rows in `other_styles`, bad
+  Dialogue/Comment rows kept in `other_events`, section headers tolerate
+  trailing comments, `[V4++ Styles]` parsed. SSA semantics converted on
+  the way to ASS (alignment numbering, TertiaryColour, decimal colours,
+  SSA default Format). `AssStyle.scale_x/scale_y` became
+  `scale_x_x100/scale_y_x100` (breaking); invalid numeric fields now
+  report issues instead of silently defaulting.
+- CLI honesty: usage errors exit 2, mode conflicts and flag-without-input
+  are rejected instead of silently ignored, transform results are
+  re-validated (residual errors exit 1), pipeline order is
+  scale -> shift everywhere. `visible_text` is linear and no longer
+  swallows literal `<3 you >` text; entities and U+3000 count correctly;
+  `extend_for_reading_speed` is safe on unordered input; saturation in
+  fix/shift/scale is logged, never wraps. `validate` uses Int64
+  durations, blank lines do not count as display lines,
+  `line_too_long` carries the line number, `out_of_order` compares
+  against the latest start seen.
+
+- Web demo fidelity download: the bridge `analyze` result gains a
+  `preserved` field (`{format, text}`) with the same-format document
+  re-render (`to_ass_document` / `to_vtt_document` /
+  `to_srt_detailed`), so the conversion tab previews/copies/downloads
+  the preserved rendering (styles, settings, STYLE/REGION/NOTE,
+  source numbering/coordinates) when the target format matches the
+  input; cross-format conversion and fixed-result export stay flat
+  and are now explicitly labelled lossy in the page. One-click
+  `regions.vtt` sample added. Web repair pipeline order unified to
+  scale -> shift -> auto_fix -> strip -> remove-empty -> extend ->
+  wrap. Engine bundle rebuilt (~407KB).
+- Documentation corrections: eleven diagnostic categories including
+  `negative_start` (also in the `auto_fix` guarantee), literal
+  `<...>`/`{...}` text is not markup, stale pre-1.1.0 benchmark rows
+  annotated, CLI modes completed (`--inspect`/`--styles`/
+  `--settings`/`--preserve`/`--demo`), `document.mbt` added to the
+  architecture file map, web flat-export disclosure in README.
+  Tests 115 -> 138 (104 blackbox + 34 property; final count
+  calibrated at release).
+
 ## 1.1.0
 
 - WebVTT `STYLE` / `REGION` / `NOTE` blocks are preserved
