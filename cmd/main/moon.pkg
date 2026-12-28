@@ -1,5 +1,12 @@
 import {
   "krisl999/moon_caption_guard" @lib,
+  "moonbitlang/core/argparse",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
 }
+
+supported_targets = "native"
 
 pkgtype(kind: "executable")

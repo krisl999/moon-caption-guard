@@ -224,3 +224,88 @@ pub fn markdown_report(
   }
   out.to_string()
 }
+
+///|
+/// Render parse issues and diagnostics as SARIF 2.1.0, the format
+/// GitHub code scanning and many CI systems ingest. `uri` names the
+/// subtitle file the results belong to. Diagnostic `code`s become
+/// SARIF rule ids; errors map to level `error`, warnings to `warning`,
+/// and parse issues to rule `parse_issue` at level `error`.
+pub fn diagnostics_sarif(
+  outcome : ParseOutcome,
+  diagnostics : Array[Diagnostic],
+  uri~ : String = "subtitles.srt",
+) -> String {
+  let out = StringBuilder()
+  out.write_string(
+    "{\"version\":\"2.1.0\",\"$schema\":\"https://json.schemastore.org/sarif-2.1.0.json\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"MoonCaptionGuard\",\"informationUri\":\"https://github.com/krisl999/moon-caption-guard\",\"rules\":[",
+  )
+  // One rule entry per distinct code, in first-seen order.
+  let codes : Array[String] = []
+  if outcome.issues.length() > 0 {
+    codes.push("parse_issue")
+  }
+  for d in diagnostics {
+    let mut known = false
+    for code in codes {
+      if code == d.code {
+        known = true
+      }
+    }
+    if !known {
+      codes.push(d.code)
+    }
+  }
+  for i in 0..<codes.length() {
+    if i > 0 {
+      out.write_string(",")
+    }
+    out.write_string(
+      "{\"id\":\"" +
+      json_escape(codes[i]) +
+      "\",\"name\":\"" +
+      json_escape(codes[i]) +
+      "\"}",
+    )
+  }
+  out.write_string("]}},\"results\":[")
+  let mut first = true
+  for issue in outcome.issues {
+    if !first {
+      out.write_string(",")
+    }
+    first = false
+    out.write_string(
+      "{\"ruleId\":\"parse_issue\",\"level\":\"error\",\"message\":{\"text\":\"" +
+      json_escape(issue) +
+      "\"},\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":\"" +
+      json_escape(uri) +
+      "\"}}}]}",
+    )
+  }
+  for d in diagnostics {
+    if !first {
+      out.write_string(",")
+    }
+    first = false
+    let level = match d.severity {
+      Error => "error"
+      Warning => "warning"
+    }
+    out.write_string(
+      "{\"ruleId\":\"" +
+      json_escape(d.code) +
+      "\",\"level\":\"" +
+      level +
+      "\",\"message\":{\"text\":\"cue " +
+      d.cue_index.to_string() +
+      ": " +
+      json_escape(d.message) +
+      "\"},\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":\"" +
+      json_escape(uri) +
+      "\"}}}]}",
+    )
+  }
+  out.write_string("]}]}")
+  out.to_string()
+}

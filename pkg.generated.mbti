@@ -6,11 +6,19 @@ import {
 }
 
 // Values
+pub fn align_check(Array[Cue], Array[Cue]) -> AlignmentOutcome
+
+pub fn alignment_report(AlignmentOutcome) -> String
+
 pub fn auto_fix(Array[Cue], options? : QcOptions) -> Array[Cue]
 
 pub fn auto_fix_with_report(Array[Cue], options? : QcOptions) -> FixOutcome
 
+pub fn detect_format(String) -> String
+
 pub fn diagnostics_json(ParseOutcome, Array[Diagnostic]) -> String
+
+pub fn diagnostics_sarif(ParseOutcome, Array[Diagnostic], uri? : String) -> String
 
 pub fn format_ass_timestamp(Int32) -> String
 
@@ -28,6 +36,10 @@ pub fn parse_timestamp(String) -> Int32?
 
 pub fn shift(Array[Cue], Int32) -> Array[Cue]
 
+pub fn stats(Array[Cue]) -> SubtitleStats
+
+pub fn stats_report(SubtitleStats) -> String
+
 pub fn to_ass(Array[Cue], title? : String) -> String
 
 pub fn to_srt(Array[Cue]) -> String
@@ -40,9 +52,18 @@ pub fn visible_char_count(String) -> Int32
 
 pub fn visible_text(String) -> String
 
+pub fn wrap_lines(Array[Cue], options? : QcOptions) -> FixOutcome
+
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AlignmentOutcome {
+  matched : Int32
+  missing_in_secondary : Array[Int32]
+  extra_in_secondary : Array[Int32]
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct Cue {
   index : Int32
@@ -81,12 +102,27 @@ pub(all) struct QcOptions {
   max_lines : Int32
 }
 pub fn QcOptions::chinese_preset() -> Self
+pub fn QcOptions::course_preset() -> Self
 pub fn QcOptions::default() -> Self
+pub fn QcOptions::film_preset() -> Self
+pub fn QcOptions::preset(String) -> Self?
+pub fn QcOptions::short_video_preset() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Severity {
   Error
   Warning
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SubtitleStats {
+  cue_count : Int32
+  first_start_ms : Int32
+  last_end_ms : Int32
+  total_on_screen_ms : Int32
+  total_visible_chars : Int32
+  avg_cps_x10 : Int32
+  max_cps_x10 : Int32
 }
 
 // Type aliases

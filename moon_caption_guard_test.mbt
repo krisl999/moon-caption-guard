@@ -430,3 +430,153 @@ test "WebVTT NOTE blocks and malformed ASS lines are tolerated" {
   assert_eq(ass.cues.length(), 1)
   assert_true(ass.issues.length() >= 1)
 }
+
+///|
+test "detect_format recognises srt, vtt, ass and unknown" {
+  assert_eq(
+    @moon_caption_guard.detect_format(
+      "1\n00:00:01,000 --> 00:00:03,000\nHello\n",
+    ),
+    "srt",
+  )
+  assert_eq(
+    @moon_caption_guard.detect_format(
+      "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHello\n",
+    ),
+    "vtt",
+  )
+  assert_eq(
+    @moon_caption_guard.detect_format(
+      "[Events]\nDialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,Hello\n",
+    ),
+    "ass",
+  )
+  assert_eq(@moon_caption_guard.detect_format("just some text"), "unknown")
+  assert_eq(@moon_caption_guard.detect_format(""), "unknown")
+}
+
+///|
+test "stats summarises cues and reading speed" {
+  let cues : Array[@moon_caption_guard.Cue] = [
+    { index: 1, start_ms: 1000, end_ms: 3000, text: "Hello world", },
+    { index: 2, start_ms: 3500, end_ms: 4500, text: "Fast cue here", },
+  ]
+  let s = @moon_caption_guard.stats(cues)
+  assert_eq(s.cue_count, 2)
+  assert_eq(s.first_start_ms, 1000)
+  assert_eq(s.last_end_ms, 4500)
+  assert_eq(s.total_on_screen_ms, 3000)
+  assert_eq(s.total_visible_chars, 21)
+  assert_eq(s.avg_cps_x10, 70)
+  assert_eq(s.max_cps_x10, 110)
+  assert_true(@moon_caption_guard.stats_report(s).contains("cues: 2"))
+  assert_eq(@moon_caption_guard.stats([]).cue_count, 0)
+}
+
+///|
+test "presets cover short video, course and film" {
+  assert_true(
+    @moon_caption_guard.QcOptions::short_video_preset().max_chars_per_second >
+    @moon_caption_guard.QcOptions::default().max_chars_per_second,
+  )
+  assert_true(
+    @moon_caption_guard.QcOptions::film_preset().max_chars_per_second <
+    @moon_caption_guard.QcOptions::default().max_chars_per_second,
+  )
+  assert_eq(
+    @moon_caption_guard.QcOptions::preset("zh"),
+    Some(@moon_caption_guard.QcOptions::chinese_preset()),
+  )
+  assert_eq(
+    @moon_caption_guard.QcOptions::preset("course"),
+    Some(@moon_caption_guard.QcOptions::course_preset()),
+  )
+  assert_eq(@moon_caption_guard.QcOptions::preset("bogus"), None)
+}
+
+///|
+test "wrap_lines breaks long lines at punctuation" {
+  let cues : Array[@moon_caption_guard.Cue] = [
+    {
+      index: 1,
+      start_ms: 0,
+      end_ms: 4000,
+      text: "大家好，欢迎来到今天的课程，这一节我们讲字幕质检",
+    },
+    { index: 2, start_ms: 5000, end_ms: 7000, text: "短句不用拆", },
+  ]
+  let wrapped = @moon_caption_guard.wrap_lines(
+    cues,
+    options=@moon_caption_guard.QcOptions::chinese_preset(),
+  )
+  assert_eq(wrapped.changes.length(), 1)
+  assert_eq(wrapped.cues[1].text, "短句不用拆")
+  for line in wrapped.cues[0].text.split("\n") {
+    assert_true(@moon_caption_guard.visible_char_count(line.to_owned()) <= 18)
+  }
+  // Timing is untouched.
+  assert_eq(wrapped.cues[0].start_ms, 0)
+  assert_eq(wrapped.cues[0].end_ms, 4000)
+}
+
+///|
+test "wrap_lines hard-breaks text without break points" {
+  let cues : Array[@moon_caption_guard.Cue] = [
+    {
+      index: 1,
+      start_ms: 0,
+      end_ms: 4000,
+      text: "abcdefghijklmnopqrstuvwxyz0123456789",
+    },
+  ]
+  let options = {
+    ..@moon_caption_guard.QcOptions::default(),
+    max_line_chars: 10,
+  }
+  let wrapped = @moon_caption_guard.wrap_lines(cues, options~)
+  assert_eq(wrapped.cues[0].text, "abcdefghij\nklmnopqrst\nuvwxyz0123\n456789")
+}
+
+///|
+test "align_check finds missing and extra cues" {
+  let primary : Array[@moon_caption_guard.Cue] = [
+    { index: 1, start_ms: 0, end_ms: 2000, text: "一", },
+    { index: 2, start_ms: 2500, end_ms: 4500, text: "二", },
+    { index: 3, start_ms: 5000, end_ms: 7000, text: "三", },
+  ]
+  let secondary : Array[@moon_caption_guard.Cue] = [
+    { index: 1, start_ms: 100, end_ms: 1900, text: "one", },
+    { index: 2, start_ms: 2600, end_ms: 4400, text: "two", },
+    { index: 3, start_ms: 9000, end_ms: 11000, text: "extra", },
+  ]
+  let outcome = @moon_caption_guard.align_check(primary, secondary)
+  assert_eq(outcome.matched, 2)
+  assert_eq(outcome.missing_in_secondary, [3])
+  assert_eq(outcome.extra_in_secondary, [3])
+  assert_true(
+    @moon_caption_guard.alignment_report(outcome).contains("matched cues: 2"),
+  )
+  let perfect = @moon_caption_guard.align_check(primary, primary)
+  assert_eq(perfect.matched, 3)
+  assert_eq(perfect.missing_in_secondary.length(), 0)
+}
+
+///|
+test "diagnostics_sarif is valid SARIF shape" {
+  let outcome = @moon_caption_guard.parse_subtitles(
+    "1\n00:00:01,000 --> 00:00:03,000\nHello\n\n" +
+    "2\n00:00:02,500 --> 00:00:04,000\nOverlaps\n",
+  )
+  let diagnostics = @moon_caption_guard.validate(outcome.cues)
+  let sarif = @moon_caption_guard.diagnostics_sarif(
+    outcome,
+    diagnostics,
+    uri="subs.srt",
+  )
+  assert_true(sarif.contains("\"version\":\"2.1.0\""))
+  assert_true(sarif.contains("\"ruleId\":\"overlap\""))
+  assert_true(sarif.contains("\"level\":\"error\""))
+  assert_true(sarif.contains("\"uri\":\"subs.srt\""))
+  let clean = @moon_caption_guard.diagnostics_sarif({ cues: [], issues: [], }, [])
+  assert_true(clean.contains("\"results\":[]"))
+}

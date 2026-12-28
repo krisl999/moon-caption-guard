@@ -93,3 +93,61 @@ pub fn QcOptions::chinese_preset() -> QcOptions {
     max_lines: 2,
   }
 }
+
+///|
+/// Preset for fast-paced short video (vertical feeds): viewers skim, so
+/// reading speed and line length relax, but cues must not linger.
+pub fn QcOptions::short_video_preset() -> QcOptions {
+  {
+    min_duration_ms: 600,
+    max_duration_ms: 4000,
+    min_gap_ms: 40,
+    max_chars_per_second: 25,
+    max_line_chars: 24,
+    max_lines: 2,
+  }
+}
+
+///|
+/// Preset for course / lecture recordings: dense terminology needs more
+/// time on screen and longer lines are acceptable on a desktop player.
+pub fn QcOptions::course_preset() -> QcOptions {
+  {
+    min_duration_ms: 1200,
+    max_duration_ms: 9000,
+    min_gap_ms: 120,
+    max_chars_per_second: 16,
+    max_line_chars: 48,
+    max_lines: 2,
+  }
+}
+
+///|
+/// Preset for film / drama: the strictest reading speed, following
+/// theatrical timed-text practice (about 17 chars/sec for alphabetic
+/// text; combine with `chinese_preset` values for Chinese film subs).
+pub fn QcOptions::film_preset() -> QcOptions {
+  {
+    min_duration_ms: 1000,
+    max_duration_ms: 7000,
+    min_gap_ms: 80,
+    max_chars_per_second: 17,
+    max_line_chars: 42,
+    max_lines: 2,
+  }
+}
+
+///|
+/// Look a preset up by name: `"default"`, `"zh"` / `"chinese"`,
+/// `"short"` / `"short-video"`, `"course"` or `"film"`. Returns `None`
+/// for unknown names so CLI front-ends can report a usage error.
+pub fn QcOptions::preset(name : String) -> QcOptions? {
+  match name {
+    "default" => Some(QcOptions::default())
+    "zh" | "chinese" => Some(QcOptions::chinese_preset())
+    "short" | "short-video" => Some(QcOptions::short_video_preset())
+    "course" => Some(QcOptions::course_preset())
+    "film" => Some(QcOptions::film_preset())
+    _ => None
+  }
+}

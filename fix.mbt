@@ -133,3 +133,117 @@ pub fn auto_fix(
 ) -> Array[Cue] {
   auto_fix_with_report(cues, options~).cues
 }
+
+///|
+fn is_break_char(c : Char) -> Bool {
+  // Preferred wrap points: spaces (break before the next word) and
+  // sentence punctuation (break right after it, the usual CJK rule).
+  c == ' ' ||
+  c == '，' ||
+  c == '。' ||
+  c == '！' ||
+  c == '？' ||
+  c == '；' ||
+  c == '：' ||
+  c == '、' ||
+  c == ',' ||
+  c == '.' ||
+  c == '!' ||
+  c == '?' ||
+  c == ';' ||
+  c == ':'
+}
+
+///|
+fn wrap_one_line(line : String, max_chars : Int32) -> Array[String] {
+  let visible = visible_text(line)
+  if visible_char_count(line) <= max_chars {
+    return [line]
+  }
+  // Too long: wrap the visible text (markup on this line is dropped,
+  // which is documented behaviour of `wrap_lines`).
+  let chars = visible.to_array()
+  let out : Array[String] = []
+  let mut start = 0
+  while start < chars.length() {
+    // Skip spaces at the start of a wrapped segment.
+    while start < chars.length() && chars[start] == ' ' {
+      start += 1
+    }
+    if start >= chars.length() {
+      break
+    }
+    // Find how far `max_chars` visible (non-space) chars reach.
+    let mut seen = 0
+    let mut end = start
+    while end < chars.length() && seen < max_chars {
+      if chars[end] != ' ' {
+        seen += 1
+      }
+      end += 1
+    }
+    if end >= chars.length() {
+      out.push(trim_text(visible[start:].to_owned()))
+      break
+    }
+    // Prefer the last break opportunity inside the window, but not so
+    // early that the segment becomes silly (below half the limit).
+    let mut cut = end
+    let mut probe = end - 1
+    while probe > start {
+      if is_break_char(chars[probe]) &&
+        visible_char_count(visible[start:probe + 1].to_owned()) * 2 >= max_chars {
+        cut = if chars[probe] == ' ' { probe } else { probe + 1 }
+        break
+      }
+      probe -= 1
+    }
+    out.push(trim_text(visible[start:cut].to_owned()))
+    start = cut
+  }
+  out
+}
+
+///|
+/// Re-wrap cue text so no line exceeds `options.max_line_chars` visible
+/// characters, breaking at spaces or sentence punctuation where
+/// possible (hard-breaking only when a segment has no break point).
+/// Timing is untouched. Lines already within the limit keep their
+/// original text including markup; a line that has to be wrapped loses
+/// its markup, because wrapping operates on visible text. Returns the
+/// new cues plus one change line per cue that was re-wrapped. Note the
+/// result may exceed `options.max_lines` for very long cues — that is
+/// reported by `validate` as `too_many_lines` rather than hidden here.
+pub fn wrap_lines(
+  cues : Array[Cue],
+  options~ : QcOptions = QcOptions::default(),
+) -> FixOutcome {
+  let max_chars = if options.max_line_chars < 4 {
+    4
+  } else {
+    options.max_line_chars
+  }
+  let changes : Array[String] = []
+  let out : Array[Cue] = []
+  for cue in cues {
+    let wrapped : Array[String] = []
+    for line in split_lines(cue.text) {
+      for segment in wrap_one_line(line, max_chars) {
+        wrapped.push(segment)
+      }
+    }
+    let text = join_lines(wrapped)
+    if text != cue.text {
+      changes.push(
+        "cue \{cue.index}: re-wrapped to \{wrapped.length()} line(s) of at most \{max_chars} visible chars",
+      )
+    }
+    out.push({
+      index: cue.index,
+      start_ms: cue.start_ms,
+      end_ms: cue.end_ms,
+      text,
+    })
+  }
+  { cues: out, changes, }
+}

@@ -1,0 +1,40 @@
+# Changelog
+
+## 0.6.0
+
+- Real CLI in `cmd/main` (native): check / `--fix` / `--info` /
+  conversion modes, file and stdin input, `--output`, `--format`,
+  `--preset`, `--shift`, `--compare`, threshold overrides, `--json` /
+  `--sarif` reports, exit codes 0/1/2 for CI gating. No input file
+  still runs the built-in demo.
+- Library: `detect_format`, `stats` / `stats_report`,
+  `align_check` / `alignment_report` (bilingual track alignment),
+  `wrap_lines` (re-wrap over-long lines at punctuation),
+  `diagnostics_sarif` (SARIF 2.1.0), and short-video / course / film
+  QC presets with `QcOptions::preset` lookup.
+- Examples: `clean.srt`, `clean-en.srt` (alignment pair for
+  `clean.ass`), `long-line.srt` (wrap demo). Tests 25 -> 32.
+
+## 0.5.0
+
+- Split the single source file into `types` / `parse` / `qc` / `fix` /
+  `render`; tests 21 -> 25 covering every diagnostic code; README
+  install/structure/CI sections; mooncakes publish metadata ready.
+
+## 0.4.0
+
+- ASS/SSA export `to_ass` (SRT/WebVTT/ASS now interconvertible),
+  JSON diagnostics export, upgraded demo and example subtitles.
+
+## 0.3.0
+
+- ASS/SSA parsing with custom `Format:` order, Chinese reading-speed
+  preset.
+
+## 0.2.0
+
+- `auto_fix` timing repair with change report.
+
+## 0.1.0
+
+- SRT/WebVTT parsing, QC rules, Markdown report, shift and conversion.

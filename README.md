@@ -6,9 +6,9 @@
 
 面向场景：AI 生成视频、短视频剪辑、课程与会议录像在发布前，字幕经常出现
 重叠、闪现、单行过长、阅读速度过快等问题。MoonCaptionGuard 把这些检查做成
-可复用的库和可运行示例，后续可接入 CLI 与 CI 流水线，在字幕发布前自动拦截。
+可复用的库和命令行工具，可接入 CI 流水线，在字幕发布前自动拦截。
 
-## 当前能力（v0.5.0）
+## 当前能力（v0.6.0）
 
 - 解析 SRT 与 WebVTT（自动识别 `WEBVTT` 头，支持 cue 标识、cue settings、
   `NOTE` / `STYLE` / `REGION` 块）；格式错误按块报告，不中断整体解析。
@@ -42,6 +42,15 @@
   中文 timed-text 常用范围），影视可收紧到 9 字/秒。
 - Markdown 质检报告：汇总 cue 数、解析问题、error/warning 数与逐条诊断
   （稳定机器可读 `code` + 人类可读说明），适合贴进 CI 日志或 issue。
+- 命令行工具（`cmd/main`，native）：检查 / 修复 / 转换 / 统计四种模式，
+  读文件或 stdin，支持预设、阈值覆盖、整体平移、双语对齐检查，
+  JSON / SARIF 报告与 0/1/2 退出码，可直接做 CI 门禁（见下）。
+- 格式识别 `detect_format`、统计 `stats`（cue 数、总时长、平均/最快
+  阅读速度）、双语对齐检查 `align_check`（两条字幕轨的 cue 对应与
+  缺失/多余检测）、过长行拆行 `wrap_lines`（按标点断行）、
+  SARIF 2.1.0 诊断导出 `diagnostics_sarif`（GitHub code scanning）。
+- 三档场景预设：短视频 `short_video_preset`、课程 `course_preset`、
+  影视 `film_preset`，可按名字查 `QcOptions::preset("zh")`。
 
 库本身不做文件 I/O：调用方传入字幕文本，拿回 cue、诊断或渲染结果，
 同一份代码可用于 CLI、Wasm 页面或其他 MoonBit 包。
@@ -61,17 +70,44 @@ moon add krisl999/moon_caption_guard
 git clone https://github.com/krisl999/moon-caption-guard.git
 cd moon-caption-guard
 moon check --deny-warn
-moon build
-moon test
-moon run cmd/main
+moon build --target all
+moon test --target all
+moon run cmd/main --target native -- examples/messy.srt
 ```
 
 ## 快速开始
 
 ```bash
-moon test        # 运行测试
-moon run cmd/main  # 运行演示：质检报告 + 自动修复 + WebVTT/ASS 导出 + JSON 诊断
+moon test --target all   # 运行测试（32 个）
+moon run cmd/main --target native -- --help          # CLI 帮助
+moon run cmd/main --target native -- examples/messy.srt   # 质检（有问题退出码 1）
+moon run cmd/main --target native                    # 无参数运行内置演示
 ```
+
+## 命令行工具
+
+```bash
+# 质检：Markdown 报告；有 error 或解析问题退出码 1，--strict 时 warning 也失败
+moon run cmd/main --target native -- --preset zh --strict subs.srt
+# CI 门禁：JSON 或 SARIF 报告 + 退出码
+moon run cmd/main --target native -- --json subs.srt
+moon run cmd/main --target native -- --sarif subs.srt > results.sarif
+# 自动修复并拆长行，写到文件（变更日志走 stderr，-q 可关）
+moon run cmd/main --target native -- --fix --wrap --preset zh -o fixed.srt subs.srt
+# 格式转换（不修复）：按 --format 或输出文件扩展名决定目标格式
+moon run cmd/main --target native -- --format ass -o subs.ass subs.srt
+# 整体平移 500ms 后导出；负数提前
+moon run cmd/main --target native -- --shift -500 --format srt subs.srt
+# 统计信息；双语对齐检查（中文轨 vs 英文轨）
+moon run cmd/main --target native -- --info subs.ass
+moon run cmd/main --target native -- --compare subs-en.srt subs.srt
+# stdin 输入
+cat subs.vtt | moon run cmd/main --target native -- --json -
+```
+
+退出码：0 正常，1 质检未通过（error / 解析问题 / `--strict` 下的
+warning / 对齐缺失），2 用法或文件读写错误。阈值可用
+`--min-duration`、`--max-cps`、`--max-line` 等参数覆盖预设。
 
 ```moonbit nocheck
 let outcome = @moon_caption_guard.parse_subtitles(srt_text)
@@ -81,8 +117,9 @@ let fixed = @moon_caption_guard.auto_fix_with_report(outcome.cues)
 println(@moon_caption_guard.to_srt(fixed.cues))
 ```
 
-示例字幕在 `examples/`：`messy.srt`（闪现+重叠的待修复样本）与
-`clean.ass`（干净的 ASS 样本）。
+示例字幕在 `examples/`：`messy.srt`（闪现+重叠的待修复样本）、
+`clean.ass` / `clean.srt`（干净样本）、`clean-en.srt`（与 `clean.ass`
+对齐的英文轨，供 `--compare` 演示）、`long-line.srt`（拆行演示）。
 
 ## 项目结构
 
@@ -90,11 +127,12 @@ println(@moon_caption_guard.to_srt(fixed.cues))
 - `parse.mbt` — SRT / WebVTT / ASS 解析与时间戳处理
 - `qc.mbt` — 可见文本统计与 `validate` 质检规则
 - `fix.mbt` — `shift` 平移与 `auto_fix` 自动修复
-- `render.mbt` — SRT / WebVTT / ASS 导出、JSON 诊断、Markdown 报告
-- `cmd/main/` — 可运行演示（质检报告 + 自动修复 + 三格式导出 + JSON）
-- `examples/` — 示例字幕（待修复的 `messy.srt`、干净的 `clean.ass`）
-- `moon_caption_guard_test.mbt` — 25 个黑盒测试，覆盖解析、质检全部
-  诊断码、修复、互转往返与 JSON 导出
+- `render.mbt` — SRT / WebVTT / ASS 导出、JSON/SARIF 诊断、Markdown 报告
+- `analyze.mbt` — 格式识别、统计、双语对齐检查
+- `cmd/main/` — 命令行工具（检查/修复/转换/统计，native；无参数跑演示）
+- `examples/` — 示例字幕（待修复、干净、中英对齐、长行拆行样本）
+- `moon_caption_guard_test.mbt` — 32 个黑盒测试，覆盖解析、质检全部
+  诊断码、修复、拆行、互转往返、统计、对齐与 JSON/SARIF 导出
 
 持续集成（`.github/workflows/stable_check.yml`）在 Ubuntu / macOS /
 Windows 上运行 `moon check --deny-warn`、格式检查、`moon build` 与
@@ -105,11 +143,12 @@ Windows 上运行 `moon check --deny-warn`、格式检查、`moon build` 与
 - [x] ASS/SSA 解析（Dialogue 行、样式剥离）
 - [x] ASS/SSA 导出 `to_ass`（含往返测试）
 - [x] 自动修复：重叠消解、最小间隔、非正时长、排序与重新编号
-- [ ] 自动修复进阶：过长行按标点拆行、过快 cue 延时
+- [x] 自动修复进阶：过长行按标点拆行 `wrap_lines`
+- [ ] 过快 cue 自动延时（需与相邻 cue 协调，暂缓）
 - [x] 中文阅读速度预设 `chinese_preset`
-- [ ] 中文断行规则与短视频 / 课程 / 影视三档预设
-- [ ] CLI：读取文件、输出 JSON/SARIF 诊断、非零退出码供 CI 使用
-- [ ] 双语字幕对齐检查（同一时间轴两份字幕的 cue 对应与缺失检测）
+- [x] 短视频 / 课程 / 影视三档预设
+- [x] CLI：读取文件、输出 JSON/SARIF 诊断、非零退出码供 CI 使用
+- [x] 双语字幕对齐检查 `align_check`
 - [ ] 发布到 mooncakes.io（元数据与发布包已备好，待账号发布）
 
 ## 许可证
