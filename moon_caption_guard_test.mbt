@@ -365,3 +365,68 @@ test "diagnostics_json is machine readable and escaped" {
     "{\"cues\":1,\"issues\":[],\"diagnostics\":[]}",
   )
 }
+
+///|
+test "malformed timestamps return None" {
+  assert_eq(@moon_caption_guard.parse_timestamp(""), None)
+  assert_eq(@moon_caption_guard.parse_timestamp("not a time"), None)
+  assert_eq(@moon_caption_guard.parse_timestamp("00:00:01"), None)
+  assert_eq(@moon_caption_guard.parse_timestamp("00:00:01,abc"), None)
+  assert_eq(@moon_caption_guard.parse_timestamp("00:xx:01,000"), None)
+  assert_eq(@moon_caption_guard.parse_ass_timestamp("0:00:01"), None)
+  assert_eq(@moon_caption_guard.parse_ass_timestamp(""), None)
+}
+
+///|
+test "validate covers every diagnostic code" {
+  let outcome = @moon_caption_guard.parse_subtitles(
+    "1\n00:00:05,000 --> 00:00:04,000\nBackwards\n\n" +
+    "2\n00:00:03,000 --> 00:00:20,000\n" +
+    "A very long line that certainly exceeds forty two visible chars\n" +
+    "second line\nthird line\n\n" +
+    "3\n00:00:20,040 --> 00:00:22,000\nToo close\n",
+  )
+  let codes = @moon_caption_guard.validate(outcome.cues).map(fn(d) { d.code })
+  assert_true(codes.contains("non_positive_duration"))
+  assert_true(codes.contains("out_of_order"))
+  assert_true(codes.contains("duration_too_long"))
+  assert_true(codes.contains("too_many_lines"))
+  assert_true(codes.contains("line_too_long"))
+  assert_true(codes.contains("gap_too_small"))
+  // Empty text is an error of its own.
+  let empty_cues : Array[@moon_caption_guard.Cue] = [
+    { index: 1, start_ms: 0, end_ms: 2000, text: "  ", },
+  ]
+  let empty = @moon_caption_guard.validate(empty_cues)
+  assert_true(empty.map(fn(d) { d.code }).contains("empty_text"))
+}
+
+///|
+test "shift clamps at zero and keeps duration" {
+  let cues : Array[@moon_caption_guard.Cue] = [
+    { index: 1, start_ms: 500, end_ms: 1500, text: "Hi", },
+  ]
+  let earlier = @moon_caption_guard.shift(cues, -2000)
+  assert_eq(earlier[0].start_ms, 0)
+  assert_eq(earlier[0].end_ms, 1000)
+  let later = @moon_caption_guard.shift(cues, 250)
+  assert_eq(later[0].start_ms, 750)
+  assert_eq(later[0].end_ms, 1750)
+}
+
+///|
+test "WebVTT NOTE blocks and malformed ASS lines are tolerated" {
+  let vtt = @moon_caption_guard.parse_subtitles(
+    "WEBVTT\n\nNOTE\nA comment block\n\n" + "00:01.000 --> 00:03.000\nHello\n",
+  )
+  assert_eq(vtt.cues.length(), 1)
+  assert_eq(vtt.cues[0].text, "Hello")
+  let ass = @moon_caption_guard.parse_ass(
+    "[Events]\n" +
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n" +
+    "Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,Good line\n" +
+    "Dialogue: broken\n",
+  )
+  assert_eq(ass.cues.length(), 1)
+  assert_true(ass.issues.length() >= 1)
+}

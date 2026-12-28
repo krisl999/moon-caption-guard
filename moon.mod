@@ -11,7 +11,7 @@
 
 name = "krisl999/moon_caption_guard"
 
-version = "0.4.0"
+version = "0.5.0"
 
 readme = "README.mbt.md"
 

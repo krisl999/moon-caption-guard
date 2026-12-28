@@ -8,7 +8,7 @@
 重叠、闪现、单行过长、阅读速度过快等问题。MoonCaptionGuard 把这些检查做成
 可复用的库和可运行示例，后续可接入 CLI 与 CI 流水线，在字幕发布前自动拦截。
 
-## 当前能力（v0.4.0）
+## 当前能力（v0.5.0）
 
 - 解析 SRT 与 WebVTT（自动识别 `WEBVTT` 头，支持 cue 标识、cue settings、
   `NOTE` / `STYLE` / `REGION` 块）；格式错误按块报告，不中断整体解析。
@@ -46,6 +46,26 @@
 库本身不做文件 I/O：调用方传入字幕文本，拿回 cue、诊断或渲染结果，
 同一份代码可用于 CLI、Wasm 页面或其他 MoonBit 包。
 
+## 安装
+
+作为库加入已有的 MoonBit 模块（发布到 mooncakes.io 后）：
+
+```bash
+moon add krisl999/moon_caption_guard
+```
+
+或从源码构建、运行示例与测试（需要 MoonBit 工具链，moonc 不低于
+1.0.0-rc3）：
+
+```bash
+git clone https://github.com/krisl999/moon-caption-guard.git
+cd moon-caption-guard
+moon check --deny-warn
+moon build
+moon test
+moon run cmd/main
+```
+
 ## 快速开始
 
 ```bash
@@ -64,6 +84,22 @@ println(@moon_caption_guard.to_srt(fixed.cues))
 示例字幕在 `examples/`：`messy.srt`（闪现+重叠的待修复样本）与
 `clean.ass`（干净的 ASS 样本）。
 
+## 项目结构
+
+- `types.mbt` — 核心类型（`Cue`、`Diagnostic`、`QcOptions` 及中文预设）
+- `parse.mbt` — SRT / WebVTT / ASS 解析与时间戳处理
+- `qc.mbt` — 可见文本统计与 `validate` 质检规则
+- `fix.mbt` — `shift` 平移与 `auto_fix` 自动修复
+- `render.mbt` — SRT / WebVTT / ASS 导出、JSON 诊断、Markdown 报告
+- `cmd/main/` — 可运行演示（质检报告 + 自动修复 + 三格式导出 + JSON）
+- `examples/` — 示例字幕（待修复的 `messy.srt`、干净的 `clean.ass`）
+- `moon_caption_guard_test.mbt` — 25 个黑盒测试，覆盖解析、质检全部
+  诊断码、修复、互转往返与 JSON 导出
+
+持续集成（`.github/workflows/stable_check.yml`）在 Ubuntu / macOS /
+Windows 上运行 `moon check --deny-warn`、格式检查、`moon build` 与
+`moon test --target all`（含 release）。
+
 ## 路线图
 
 - [x] ASS/SSA 解析（Dialogue 行、样式剥离）
@@ -74,8 +110,8 @@ println(@moon_caption_guard.to_srt(fixed.cues))
 - [ ] 中文断行规则与短视频 / 课程 / 影视三档预设
 - [ ] CLI：读取文件、输出 JSON/SARIF 诊断、非零退出码供 CI 使用
 - [ ] 双语字幕对齐检查（同一时间轴两份字幕的 cue 对应与缺失检测）
-- [ ] 发布到 mooncakes.io 并补齐 API 文档
+- [ ] 发布到 mooncakes.io（元数据与发布包已备好，待账号发布）
 
 ## 许可证
 
-Apache-2.0
+Apache-2.0，见 [LICENSE](LICENSE)。
