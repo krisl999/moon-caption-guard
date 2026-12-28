@@ -52,19 +52,29 @@ fn parse_uint(s : String) -> Int32? {
   if text.length() == 0 {
     return None
   }
-  let mut value = 0
+  // Accumulate in Int64 and bail out as soon as the value leaves the
+  // Int32 range: an over-wide digit run is malformed input (`None`),
+  // never a silently wrapped value. Leading zeros stay harmless
+  // however many there are, since the value itself never grows.
+  let limit = (2147483647).to_int64()
+  let mut value = (0).to_int64()
   for c in text.to_array() {
     if !c.is_ascii_digit() {
       return None
     }
-    value = value * 10 + (c.to_int() - '0'.to_int())
+    value = value * (10).to_int64() + (c.to_int() - '0'.to_int()).to_int64()
+    if value > limit {
+      return None
+    }
   }
-  Some(value)
+  Some(value.to_int())
 }
 
 ///|
 /// Parse an SRT/WebVTT timestamp such as `00:01:02,500`, `00:01:02.500` or
-/// `01:02.500` into milliseconds. Returns `None` for malformed input.
+/// `01:02.500` into milliseconds. Returns `None` for malformed input,
+/// including times whose total exceeds the Int32 millisecond range
+/// (past `596:31:23,647`) instead of wrapping.
 pub fn parse_timestamp(s : String) -> Int32? {
   let text = trim_text(s)
   // Split off the fractional part (comma for SRT, dot for WebVTT).
@@ -79,24 +89,35 @@ pub fn parse_timestamp(s : String) -> Int32? {
     return None
   }
   let frac_text = text[sep + 1:].to_owned()
-  let frac = match parse_uint(frac_text) {
-    Some(v) => v
-    None => return None
+  // Normalise the fraction to milliseconds: "5" -> 500, "50" -> 500,
+  // and digits past the third are truncated ("5009" -> 500) however
+  // many there are, so an over-wide fraction cannot overflow. Every
+  // character must still be a digit.
+  let frac_chars = trim_text(frac_text).to_array()
+  if frac_chars.length() == 0 {
+    return None
   }
-  // Normalise the fraction to milliseconds: "5" -> 500, "50" -> 500.
-  let mut millis = frac
-  let mut digits = frac_text.length()
-  while digits < 3 {
+  let mut millis = 0
+  for i in 0..<frac_chars.length() {
+    if !frac_chars[i].is_ascii_digit() {
+      return None
+    }
+    if i < 3 {
+      millis = millis * 10 + (frac_chars[i].to_int() - '0'.to_int())
+    }
+  }
+  let mut taken = frac_chars.length()
+  while taken < 3 {
     millis *= 10
-    digits += 1
-  }
-  while digits > 3 {
-    millis /= 10
-    digits -= 1
+    taken += 1
   }
   let clock = text[0:sep].to_owned()
   let parts = clock.split(":").to_array().map(StringView::to_owned)
-  if parts.length() == 3 {
+  // Total seconds in Int64: each field fits Int32 on its own, but an
+  // absurd hour/minute count would overflow the millisecond total.
+  // Such a timestamp is `None`, never a wrapped (possibly negative)
+  // time. The largest representable time is 596:31:23,647.
+  let total_seconds = if parts.length() == 3 {
     let h = match parse_uint(parts[0]) {
       Some(v) => v
       None => return None
@@ -112,7 +133,8 @@ pub fn parse_timestamp(s : String) -> Int32? {
     if m >= 60 || sec >= 60 {
       return None
     }
-    Some(((h * 60 + m) * 60 + sec) * 1000 + millis)
+    (h.to_int64() * (60).to_int64() + m.to_int64()) * (60).to_int64() +
+    sec.to_int64()
   } else if parts.length() == 2 {
     let m = match parse_uint(parts[0]) {
       Some(v) => v
@@ -125,9 +147,15 @@ pub fn parse_timestamp(s : String) -> Int32? {
     if sec >= 60 {
       return None
     }
-    Some((m * 60 + sec) * 1000 + millis)
+    m.to_int64() * (60).to_int64() + sec.to_int64()
   } else {
+    return None
+  }
+  let total_ms = total_seconds * (1000).to_int64() + millis.to_int64()
+  if total_ms > (2147483647).to_int64() {
     None
+  } else {
+    Some(total_ms.to_int())
   }
 }
 

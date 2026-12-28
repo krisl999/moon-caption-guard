@@ -676,7 +676,7 @@ fn run_demo() -> Unit {
 async fn main {
   let cmd = @argparse.Command(
     "moon-caption-guard",
-    version="0.8.0",
+    version="1.0.0",
     about="Check, fix, convert and inspect SRT / WebVTT / ASS subtitles. Exit 0 ok, 1 quality check failed, 2 usage/IO error. No input file runs a built-in demo.",
     flags=[
       FlagArg(
@@ -744,6 +744,11 @@ async fn main {
         short='q',
         long="quiet",
         about="Suppress the auto-fix change log on stderr",
+      ),
+      FlagArg(
+        "preserve",
+        long="preserve",
+        about="Re-render in the input format preserving document structure (ASS styles/events/comments, WebVTT header/identifiers/settings, SRT numbering/coordinates); cannot combine with repair/transform flags",
       ),
       FlagArg(
         "demo",
@@ -904,6 +909,44 @@ async fn main {
           println("- \{issue}")
         }
       }
+      @env.exit(1)
+    }
+    return
+  }
+  if flag(matches, "preserve") {
+    if flag(matches, "fix") ||
+      flag(matches, "extend") ||
+      flag(matches, "strip-markup") ||
+      flag(matches, "remove-empty") ||
+      flag(matches, "wrap") ||
+      option(matches, "scale") is Some(_) ||
+      shift_ms != 0 {
+      eprintln(
+        "error: --preserve cannot combine with --fix/--extend/--strip-markup/--remove-empty/--wrap/--scale/--shift",
+      )
+      @env.exit(2)
+    }
+    let input_format = @lib.detect_format(source)
+    match option(matches, "format") {
+      Some(name) =>
+        if name != input_format {
+          eprintln(
+            "error: --preserve keeps the input format (\{input_format}), got --format \{name}",
+          )
+          @env.exit(2)
+        }
+      None => ()
+    }
+    let rendered = match input_format {
+      "ass" => @lib.to_ass_document(@lib.parse_ass_document(source))
+      "vtt" => @lib.to_vtt_document(@lib.parse_vtt_document(source))
+      _ => @lib.to_srt_detailed(@lib.parse_srt_detailed(source))
+    }
+    write_output(option(matches, "output"), rendered)
+    if outcome.issues.length() > 0 {
+      eprintln(
+        "warning: \{outcome.issues.length()} parse issue(s); unparseable blocks were dropped",
+      )
       @env.exit(1)
     }
     return

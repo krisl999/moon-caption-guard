@@ -22,7 +22,7 @@
 | BOM | ✅ | UTF-8 BOM 在行首被剥离；`normalize_newlines` 可单独调用 |
 | 换行 | ✅ | LF / CRLF / lone-CR 混排都认；每行首尾空白被 trim（字幕文本的刻意缩进会丢） |
 | 时间精度 | ✅/🟡 | 内部整数毫秒；ASS 只有百分之一秒，导出四舍五入（格式上限） |
-| 时间范围 | 🟡 | `Int32` 毫秒，上限约 24.8 天；负时间戳不解析，修复时钳制到 0 |
+| 时间范围 | ✅/🟡 | `Int32` 毫秒，上限约 24.8 天（`596:31:23,647`）；超宽字段有溢出守卫，超限返回 `None` 不回绕；负时间戳不解析，修复时钳制到 0 |
 | 坏块处理 | ✅ | 记 issue（块号/行号）跳过，不中断整份解析 |
 | 流式解析 | ❌ | 整串进、整表出，无增量 API |
 | 可见字符计数 | 🟡 | 剥标记后按 Unicode 字符数（非空白）；不做东亚宽度加权，组合字符/ZWJ emoji 多计 |
@@ -37,7 +37,7 @@ SRT 没有官方规范，下表按播放器/编辑器事实惯例。
 | 时间戳 `HH:MM:SS,mmm` | ✅ | 小时可多位；`MM:SS.mmm`、点号分隔也宽容接受；分数位不足三位补齐、超过截断（规范惯例是恰好三位） |
 | 多行文本 | ✅ | 空行分块；文本内空行会结束该 cue（格式固有限制） |
 | 简单标记 `<i>` `<b>` `<font>` | 🟡 | 文本原文保留；质检计数时剥离；`strip_markup` 可显式去除；不校验配对，未配对 `<` 后内容在计数时被吞 |
-| 坐标扩展 `X1:… X2:… Y1:… Y2:…` | 🟡 | `parse_srt_detailed` 可提取（四值齐全才返回，键大小写不敏感、顺序任意）；扁平层忽略；**导出不写回坐标** |
+| 坐标扩展 `X1:… X2:… Y1:… Y2:…` | 🟡 | `parse_srt_detailed` 可提取（四值齐全才返回，键大小写不敏感、顺序任意）；扁平层忽略；`to_srt_detailed` 导出写回坐标与源编号 |
 | 导出 `to_srt` | ✅ | 顺序重编号、逗号毫秒；文本原文输出（含标记） |
 | 样式/位置语义 | ❌ | 除坐标提取外不解释任何呈现语义 |
 
@@ -53,12 +53,12 @@ SRT 没有官方规范，下表按播放器/编辑器事实惯例。
 | `REGION` 块定义 | ❌ | 跳过不保留；cue 的 `region:` setting 本身可提取（见下），但区域定义（id/width/lines/anchor 等）不解析 |
 | cue identifier | ✅/🟡 | spec 层保留；扁平层丢弃；导出 `to_vtt` 不写 identifier。含 `-->` 的 identifier 不可能（会被当时间行） |
 | 时间戳 | ✅/🟡 | `HH:MM:SS.mmm` 与 `MM:SS.mmm`；分数位宽容补齐/截断（规范要求恰好三位）；结束≤开始不是解析错误，由质检报 `non_positive_duration` |
-| cue settings | ✅/🟡 | spec 层结构化提取 `vertical`、`line`（百分比或行号，含 `,align` 后缀）、`position`（含 `,align`）、`size`、`align`（含旧值 `left`/`right`）、`region`；`format_vtt_cue_settings` 可格式化回时间行尾，往返恒等。宽容点：未知键/非法值静默忽略（与浏览器行为一致）、百分比超 0–100 原样保留供质检、重复键后者胜。**导出 `to_vtt` 不写 settings** |
+| cue settings | ✅/🟡 | spec 层结构化提取 `vertical`、`line`（百分比或行号，含 `,align` 后缀）、`position`（含 `,align`）、`size`、`align`（含旧值 `left`/`right`）、`region`；`format_vtt_cue_settings` 可格式化回时间行尾，往返恒等。宽容点：未知键/非法值静默忽略（与浏览器行为一致）、百分比超 0–100 原样保留供质检、重复键后者胜。**扁平 `to_vtt` 不写 settings，`to_vtt_document` 写回** |
 | voice 标签 `<v 名字>` / `<v.class 名字>` | ✅/🟡 | `extract_vtt_voices` 提取说话人、classes、去标记并解实体的台词；无闭合 `</v>` 时延到文本末尾。嵌套结构不建树 |
 | 内嵌时间戳标签 `<00:01.500>` | ✅ | `extract_vtt_timestamps` 按出现顺序提取毫秒；不做卡拉 OK 逐字时序模型 |
 | 其他内嵌标签 `<c.class>` `<b>` `<i>` `<u>` `<ruby>` `<rt>` `<lang>` | 🟡 | 文本原文保留，计数时剥离；不结构化提取 class/lang 等属性 |
 | HTML 实体 | 🟡 | `decode_html_entities` 支持 32 个常用命名实体 + 十进制/十六进制数字引用，未知/非法原样保留；`encode_html_entities` 转义 `& < > " '` 与 NBSP，编解码往返恒等。完整 HTML 命名实体表（2231 个）未覆盖。注意 `to_vtt` 故意不自动转义，以免破坏 `<i>` 等标记 |
-| 导出 `to_vtt` | 🟡 | 只写头+时间+文本；identifier/settings/STYLE/REGION 全部不写回（有损，见 ARCHITECTURE.md） |
+| 导出 `to_vtt` / `to_vtt_document` | ✅/🟡 | 扁平版只写头+时间+文本；文档版写回 header/metadata/identifier/settings/text 并幂等。STYLE/REGION 解析时已跳过，无法写回 |
 
 ## ASS / SSA（Advanced SubStation Alpha）
 
@@ -67,7 +67,7 @@ SRT 没有官方规范，下表按播放器/编辑器事实惯例。
 | 格式识别 | ✅ | `[Events]` 段，或 `[Script Info]`+`Dialogue:`；无段头的 Format/Dialogue 碎片也能解析 |
 | `[Script Info]` | 🟡 | spec 层只提取 `Title`、`PlayResX`、`PlayResY`；`WrapStyle`、`ScaledBorderAndShadow`、`YCbCr Matrix`、`Timer` 等其余键不保留 |
 | `[V4+ Styles]` / SSA `[V4 Styles]` | ✅/🟡 | 按各自 `Format:` 字段名映射到同一 `AssStyle`（23 字段：字体、字号、色、粗斜下划删除线、缩放、间距、角度、边框、阴影、对齐、四边距、编码）；缺字段用默认值；小数以 ×100 整数存（两位后截断）；布尔认 ASS 的 `-1/0`（非零即真）。颜色原样保留字符串（`&HAABBGGRR&` / SSA `&HBBGGRR`），**不解析色值、不做 ASS↔SSA 颜色与对齐编号换算** |
-| 样式行格式化 | ✅ | `format_ass_style` 输出标准字段序 `Style:` 行，可被 `parse_ass_styles` 往返；整份样式表/文档原样写回 ❌ |
+| 样式行格式化 | ✅ | `format_ass_style` 输出标准字段序 `Style:` 行，可被 `parse_ass_styles` 往返；整份文档经 `to_ass_document` 写回 ✅（见下） |
 | `[Events]` Format 自定义顺序 | ✅ | 按字段名取 Start/End/Text 等，Text 中逗号保留（Text 前字段取首批逗号、后字段取末批逗号）；Format 缺 Start/End/Text 记 issue |
 | `Dialogue:` 事件 | ✅ | 扁平层得清洗文本；spec 层另得 Layer/Style/Name/三边距/Effect 原文、`raw_text`、结构化覆盖标签 |
 | `Comment:` 事件 | ✅/🟡 | 扁平层跳过；spec 层保留并标 `is_comment` |
@@ -81,7 +81,7 @@ SRT 没有官方规范，下表按播放器/编辑器事实惯例。
 | 绘图 `\p` / `\clip` 路径 | 🟡 | 路径作为 args 原文保留；不解析绘图命令、不渲染 |
 | Effect 字段（`Banner;`/`Scroll up;`/`Karaoke` 等） | 🟡 | spec 层原文保留；不解释滚动/横幅语义 |
 | 样式继承与 `\r` 重置 | ❌ | 不解析事件实际生效样式；边距 0 表示「用样式值」的语义不做解析（原样返回 0） |
-| 导出 `to_ass` | 🟡 | 生成完整文档（Script Info + 单个 Default 样式 + 标准 Events 字段序），可被 `parse_ass` 往返；原样式表、事件元数据、覆盖标签、Comment 全部不写回；简单标记剥离、字面花括号丢弃；标题可传参，PlayRes 固定 1920×1080 |
+| 导出 `to_ass` / `to_ass_document` | ✅/🟡 | 扁平版生成完整文档（单个 Default 样式，标记剥离）；文档版写回 title/PlayRes/全部样式/事件元数据/Comment/raw_text（含覆盖标签）并幂等，缺失字段不虚构。结构体外 Script Info 键不保留 |
 
 ## 质检与修复的覆盖边界
 

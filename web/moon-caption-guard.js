@@ -259,31 +259,32 @@ var _M0MP28krisl99920moon__caption__guard9QcOptions15chinese__presetN6recordS878
 var _M0MP28krisl99920moon__caption__guard9QcOptions20short__video__presetN6recordS879 = new _M0TP28krisl99920moon__caption__guard9QcOptions(600, 4000, 40, 25, 24, 2);
 var _M0MP28krisl99920moon__caption__guard9QcOptions14course__presetN6recordS880 = new _M0TP28krisl99920moon__caption__guard9QcOptions(1200, 9000, 120, 16, 48, 2);
 var _M0MP28krisl99920moon__caption__guard9QcOptions12film__presetN6recordS881 = new _M0TP28krisl99920moon__caption__guard9QcOptions(1000, 7000, 80, 17, 42, 2);
-var _M0MP28krisl99920moon__caption__guard8AssStyle7defaultN6recordS1044 = new _M0TP28krisl99920moon__caption__guard8AssStyle("Default", "Arial", 4800, "&H00FFFFFF", "&H000000FF", "&H00000000", "&H00000000", false, false, false, false, 100, 100, 0, 0, 1, 200, 0, 2, 10, 10, 40, 1);
-var _M0FP28krisl99920moon__caption__guard14detect__formatN6recordS1946 = new _M0TPC16string10StringView("dialogue:", 0, 9);
-var _M0FP28krisl99920moon__caption__guard14detect__formatN6recordS1947 = new _M0TPC16string10StringView("WEBVTT", 0, 6);
-var _M0FP28krisl99920moon__caption__guard14detect__formatN6recordS1948 = new _M0TPC16string10StringView("WEBVTT", 0, 6);
+var _M0MP28krisl99920moon__caption__guard8AssStyle7defaultN6recordS1049 = new _M0TP28krisl99920moon__caption__guard8AssStyle("Default", "Arial", 4800, "&H00FFFFFF", "&H000000FF", "&H00000000", "&H00000000", false, false, false, false, 100, 100, 0, 0, 1, 200, 0, 2, 10, 10, 40, 1);
+var _M0FP28krisl99920moon__caption__guard14detect__formatN6recordS1953 = new _M0TPC16string10StringView("dialogue:", 0, 9);
+var _M0FP28krisl99920moon__caption__guard14detect__formatN6recordS1954 = new _M0TPC16string10StringView("WEBVTT", 0, 6);
+var _M0FP28krisl99920moon__caption__guard14detect__formatN6recordS1955 = new _M0TPC16string10StringView("WEBVTT", 0, 6);
+var _M0FP28krisl99920moon__caption__guard11parse__uintN5limitS953 = 2147483647n;
 var _M0MPC16string10StringView4findN6constrS589 = 0;
-var _M0FP28krisl99920moon__caption__guard16parse__timestampN6recordS1104 = new _M0TPC16string10StringView(":", 0, 1);
-var _M0FP28krisl99920moon__caption__guard10parse__assN6recordS1690 = new _M0TPC16string10StringView("[", 0, 1);
-var _M0FP28krisl99920moon__caption__guard10parse__assN6recordS1691 = new _M0TPC16string10StringView(",", 0, 1);
-var _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1733 = new _M0TPC16string10StringView("dialogue:", 0, 9);
-var _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1734 = new _M0TPC16string10StringView("WEBVTT", 0, 6);
-var _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1735 = new _M0TPC16string10StringView(":", 0, 1);
-var _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1736 = new _M0TPC16string10StringView("NOTE", 0, 4);
-var _M0FP48krisl99920moon__caption__guard3web6bridge9has__flagN6recordS2082 = new _M0TPC16string10StringView(",", 0, 1);
-var _M0FP48krisl99920moon__caption__guard3web6bridge18options__from__csvN6recordS2098 = new _M0TPC16string10StringView(",", 0, 1);
-var _M0FP28krisl99920moon__caption__guard22decode__html__entitiesN6recordS958 = new _M0TPC16string10StringView("#x", 0, 2);
-var _M0FP28krisl99920moon__caption__guard22decode__html__entitiesN6recordS959 = new _M0TPC16string10StringView("#X", 0, 2);
-var _M0FP28krisl99920moon__caption__guard22decode__html__entitiesN6recordS960 = new _M0TPC16string10StringView("#", 0, 1);
-var _M0FP28krisl99920moon__caption__guard20extract__vtt__voicesN6recordS1308 = new _M0TPC16string10StringView(".", 0, 1);
-var _M0FP28krisl99920moon__caption__guard25parse__vtt__cue__settingsN6recordS1236 = new _M0TPC16string10StringView(",", 0, 1);
-var _M0FP28krisl99920moon__caption__guard20parse__vtt__documentN6recordS1395 = new _M0TPC16string10StringView("WEBVTT", 0, 6);
-var _M0FP28krisl99920moon__caption__guard20parse__vtt__documentN6recordS1396 = new _M0TPC16string10StringView(":", 0, 1);
-var _M0FP28krisl99920moon__caption__guard20parse__vtt__documentN6recordS1397 = new _M0TPC16string10StringView("NOTE", 0, 4);
-var _M0FP28krisl99920moon__caption__guard20parse__ass__documentN6recordS1170 = new _M0TPC16string10StringView("[", 0, 1);
-var _M0FP28krisl99920moon__caption__guard20parse__ass__documentN6recordS1171 = new _M0TPC16string10StringView(",", 0, 1);
-var _M0FP28krisl99920moon__caption__guard20parse__ass__documentN6recordS1172 = new _M0TPC16string10StringView(",", 0, 1);
+var _M0FP28krisl99920moon__caption__guard16parse__timestampN6recordS1109 = new _M0TPC16string10StringView(":", 0, 1);
+var _M0FP28krisl99920moon__caption__guard10parse__assN6recordS1697 = new _M0TPC16string10StringView("[", 0, 1);
+var _M0FP28krisl99920moon__caption__guard10parse__assN6recordS1698 = new _M0TPC16string10StringView(",", 0, 1);
+var _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1740 = new _M0TPC16string10StringView("dialogue:", 0, 9);
+var _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1741 = new _M0TPC16string10StringView("WEBVTT", 0, 6);
+var _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1742 = new _M0TPC16string10StringView(":", 0, 1);
+var _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1743 = new _M0TPC16string10StringView("NOTE", 0, 4);
+var _M0FP48krisl99920moon__caption__guard3web6bridge9has__flagN6recordS2089 = new _M0TPC16string10StringView(",", 0, 1);
+var _M0FP48krisl99920moon__caption__guard3web6bridge18options__from__csvN6recordS2105 = new _M0TPC16string10StringView(",", 0, 1);
+var _M0FP28krisl99920moon__caption__guard22decode__html__entitiesN6recordS963 = new _M0TPC16string10StringView("#x", 0, 2);
+var _M0FP28krisl99920moon__caption__guard22decode__html__entitiesN6recordS964 = new _M0TPC16string10StringView("#X", 0, 2);
+var _M0FP28krisl99920moon__caption__guard22decode__html__entitiesN6recordS965 = new _M0TPC16string10StringView("#", 0, 1);
+var _M0FP28krisl99920moon__caption__guard20extract__vtt__voicesN6recordS1315 = new _M0TPC16string10StringView(".", 0, 1);
+var _M0FP28krisl99920moon__caption__guard25parse__vtt__cue__settingsN6recordS1243 = new _M0TPC16string10StringView(",", 0, 1);
+var _M0FP28krisl99920moon__caption__guard20parse__vtt__documentN6recordS1402 = new _M0TPC16string10StringView("WEBVTT", 0, 6);
+var _M0FP28krisl99920moon__caption__guard20parse__vtt__documentN6recordS1403 = new _M0TPC16string10StringView(":", 0, 1);
+var _M0FP28krisl99920moon__caption__guard20parse__vtt__documentN6recordS1404 = new _M0TPC16string10StringView("NOTE", 0, 4);
+var _M0FP28krisl99920moon__caption__guard20parse__ass__documentN6recordS1177 = new _M0TPC16string10StringView("[", 0, 1);
+var _M0FP28krisl99920moon__caption__guard20parse__ass__documentN6recordS1178 = new _M0TPC16string10StringView(",", 0, 1);
+var _M0FP28krisl99920moon__caption__guard20parse__ass__documentN6recordS1179 = new _M0TPC16string10StringView(",", 0, 1);
 function _M0MPC16string10StringView12unsafe__view(self, start, end) {
   return new _M0TPC16string10StringView(self.str, self.start + start | 0, self.start + end | 0);
 }
@@ -1485,7 +1486,7 @@ function _M0FP28krisl99920moon__caption__guard18parse__signed__int(s) {
     return undefined;
   }
   let i = 0;
-  let sign = 1;
+  let sign = 1n;
   let _tmp;
   if (0 >= chars.len) {
     $panic();
@@ -1503,14 +1504,15 @@ function _M0FP28krisl99920moon__caption__guard18parse__signed__int(s) {
       $panic();
     }
     if (chars.buf[0] === 45) {
-      sign = -1;
+      sign = 18446744073709551615n;
     }
     i = 1;
   }
   if (i >= chars.len) {
     return undefined;
   }
-  let value = 0;
+  const limit = BigInt.asIntN(64, sign) < BigInt.asIntN(64, 0n) ? 2147483648n : 2147483647n;
+  let value = 0n;
   while (true) {
     if (i < chars.len) {
       const _bind = i;
@@ -1520,19 +1522,22 @@ function _M0FP28krisl99920moon__caption__guard18parse__signed__int(s) {
       if (!_M0MPC14char4Char16is__ascii__digit(chars.buf[_bind])) {
         return undefined;
       }
-      const _tmp$2 = Math.imul(value, 10) | 0;
+      const _tmp$2 = BigInt.asUintN(64, value * 10n);
       const _bind$2 = i;
       if (_bind$2 < 0 || _bind$2 >= chars.len) {
         $panic();
       }
-      value = _tmp$2 + (chars.buf[_bind$2] - 48 | 0) | 0;
+      value = BigInt.asUintN(64, _tmp$2 + BigInt.asUintN(64, BigInt(chars.buf[_bind$2] - 48 | 0)));
+      if (BigInt.asIntN(64, value) > BigInt.asIntN(64, limit)) {
+        return undefined;
+      }
       i = i + 1 | 0;
       continue;
     } else {
       break;
     }
   }
-  return Math.imul(sign, value) | 0;
+  return Number(BigInt.asIntN(32, BigInt.asUintN(64, sign * value))) | 0;
 }
 function _M0FP28krisl99920moon__caption__guard20parse__decimal__x100(s) {
   const text = _M0FP28krisl99920moon__caption__guard10trim__text(s);
@@ -1563,7 +1568,7 @@ function _M0FP28krisl99920moon__caption__guard20parse__decimal__x100(s) {
     }
     i = 1;
   }
-  let whole = 0;
+  let whole = 0n;
   let whole_digits = 0;
   while (true) {
     let _tmp$2;
@@ -1577,12 +1582,15 @@ function _M0FP28krisl99920moon__caption__guard20parse__decimal__x100(s) {
       _tmp$2 = false;
     }
     if (_tmp$2) {
-      const _tmp$3 = Math.imul(whole, 10) | 0;
+      const _tmp$3 = BigInt.asUintN(64, whole * 10n);
       const _bind = i;
       if (_bind < 0 || _bind >= chars.len) {
         $panic();
       }
-      whole = _tmp$3 + (chars.buf[_bind] - 48 | 0) | 0;
+      whole = BigInt.asUintN(64, _tmp$3 + BigInt.asUintN(64, BigInt(chars.buf[_bind] - 48 | 0)));
+      if (BigInt.asIntN(64, whole) > BigInt.asIntN(64, 21474836n)) {
+        return undefined;
+      }
       whole_digits = whole_digits + 1 | 0;
       i = i + 1 | 0;
       continue;
@@ -1644,7 +1652,9 @@ function _M0FP28krisl99920moon__caption__guard20parse__decimal__x100(s) {
       break;
     }
   }
-  return Math.imul(sign, (Math.imul(whole, 100) | 0) + frac | 0) | 0;
+  const magnitude = BigInt.asUintN(64, BigInt.asUintN(64, whole * 100n) + BigInt.asUintN(64, BigInt(frac)));
+  const limit = sign < 0 ? 2147483648n : 2147483647n;
+  return BigInt.asIntN(64, magnitude) > BigInt.asIntN(64, limit) ? undefined : Number(BigInt.asIntN(32, BigInt.asUintN(64, BigInt.asUintN(64, BigInt(sign)) * magnitude))) | 0;
 }
 function _M0FP28krisl99920moon__caption__guard3pad(value, width) {
   let text = _M0MPC13int3Int18to__string_2einner(value, 10);
@@ -1660,9 +1670,16 @@ function _M0FP28krisl99920moon__caption__guard3pad(value, width) {
 }
 function _M0FP28krisl99920moon__caption__guard12format__x100(value) {
   const sign = value < 0 ? "-" : "";
-  const abs = value < 0 ? -value | 0 : value;
-  const whole = abs / 100 | 0;
-  const frac = abs % 100 | 0;
+  const magnitude = BigInt.asUintN(64, BigInt(value));
+  const abs = BigInt.asIntN(64, magnitude) < BigInt.asIntN(64, 0n) ? BigInt.asUintN(64, -magnitude) : magnitude;
+  if (100n === 0n) {
+    $panic();
+  }
+  const whole = Number(BigInt.asIntN(32, BigInt.asUintN(64, BigInt.asIntN(64, abs) / BigInt.asIntN(64, 100n)))) | 0;
+  if (100n === 0n) {
+    $panic();
+  }
+  const frac = Number(BigInt.asIntN(32, BigInt.asUintN(64, BigInt.asIntN(64, abs) % BigInt.asIntN(64, 100n)))) | 0;
   return frac === 0 ? `${sign}${_M0MPC13int3Int18to__string_2einner(whole, 10)}` : (frac % 10 | 0) === 0 ? `${sign}${_M0MPC13int3Int18to__string_2einner(whole, 10)}.${_M0MPC13int3Int18to__string_2einner(frac / 10 | 0, 10)}` : `${sign}${_M0MPC13int3Int18to__string_2einner(whole, 10)}.${_M0FP28krisl99920moon__caption__guard3pad(frac, 2)}`;
 }
 function _M0FP28krisl99920moon__caption__guard17split__whitespace(s) {
@@ -1806,7 +1823,7 @@ function _M0FP28krisl99920moon__caption__guard11parse__uint(s) {
   if (text.length === 0) {
     return undefined;
   }
-  let value = 0;
+  let value = 0n;
   const _bind = _M0MPC16string6String9to__array(text);
   const _bind$2 = _bind.len;
   const _bind$3 = _bind.buf;
@@ -1818,14 +1835,17 @@ function _M0FP28krisl99920moon__caption__guard11parse__uint(s) {
       if (!_M0MPC14char4Char16is__ascii__digit(c)) {
         return undefined;
       }
-      value = (Math.imul(value, 10) | 0) + (c - 48 | 0) | 0;
+      value = BigInt.asUintN(64, BigInt.asUintN(64, value * 10n) + BigInt.asUintN(64, BigInt(c - 48 | 0)));
+      if (BigInt.asIntN(64, value) > BigInt.asIntN(64, _M0FP28krisl99920moon__caption__guard11parse__uintN5limitS953)) {
+        return undefined;
+      }
       _tmp = _ + 1 | 0;
       continue;
     } else {
       break;
     }
   }
-  return value;
+  return Number(BigInt.asIntN(32, value)) | 0;
 }
 function _M0FP28krisl99920moon__caption__guard22decode__html__entities(text) {
   const chars = _M0MPC16string6String9to__array(text);
@@ -1888,7 +1908,7 @@ function _M0FP28krisl99920moon__caption__guard22decode__html__entities(text) {
       }
       const body = _M0FP28krisl99920moon__caption__guard12chars__slice(chars, i + 1 | 0, semi);
       let code = -1;
-      if (_M0MPC16string6String11has__prefix(body, _M0FP28krisl99920moon__caption__guard22decode__html__entitiesN6recordS958) || _M0MPC16string6String11has__prefix(body, _M0FP28krisl99920moon__caption__guard22decode__html__entitiesN6recordS959)) {
+      if (_M0MPC16string6String11has__prefix(body, _M0FP28krisl99920moon__caption__guard22decode__html__entitiesN6recordS963) || _M0MPC16string6String11has__prefix(body, _M0FP28krisl99920moon__caption__guard22decode__html__entitiesN6recordS964)) {
         const hex = _M0MPC16string6String9to__array(body);
         if (hex.len > 2) {
           code = 0;
@@ -1907,6 +1927,10 @@ function _M0FP28krisl99920moon__caption__guard22decode__html__entities(text) {
                 break;
               }
               code = (Math.imul(code, 16) | 0) + digit | 0;
+              if (code > 1114111) {
+                code = -1;
+                break;
+              }
               _tmp = k + 1 | 0;
               continue;
             } else {
@@ -1915,7 +1939,7 @@ function _M0FP28krisl99920moon__caption__guard22decode__html__entities(text) {
           }
         }
       } else {
-        if (_M0MPC16string6String11has__prefix(body, _M0FP28krisl99920moon__caption__guard22decode__html__entitiesN6recordS960)) {
+        if (_M0MPC16string6String11has__prefix(body, _M0FP28krisl99920moon__caption__guard22decode__html__entitiesN6recordS965)) {
           const _bind$2 = _M0FP28krisl99920moon__caption__guard11parse__uint(_M0FP28krisl99920moon__caption__guard12chars__slice(_M0MPC16string6String9to__array(body), 1, body.length));
           let _tmp;
           if (_bind$2 === undefined) {
@@ -2270,13 +2294,13 @@ function _M0FP28krisl99920moon__caption__guard16ass__field__x100(fields, format,
 function _M0FP28krisl99920moon__caption__guard16ass__field__bool(fields, format, name) {
   return _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, name, 0) !== 0;
 }
-function _M0FP28krisl99920moon__caption__guard22parse__ass__style__rowN6colourS1069(fields, format, name, fallback) {
+function _M0FP28krisl99920moon__caption__guard22parse__ass__style__rowN6colourS1074(fields, format, name, fallback) {
   const value = _M0FP28krisl99920moon__caption__guard10ass__field(fields, format, name);
   return value.length > 0 ? value : fallback;
 }
 function _M0FP28krisl99920moon__caption__guard22parse__ass__style__row(fields, format) {
-  const d = _M0MP28krisl99920moon__caption__guard8AssStyle7defaultN6recordS1044;
-  return new _M0TP28krisl99920moon__caption__guard8AssStyle(_M0FP28krisl99920moon__caption__guard10ass__field(fields, format, "name"), _M0FP28krisl99920moon__caption__guard22parse__ass__style__rowN6colourS1069(fields, format, "fontname", d.font_name), _M0FP28krisl99920moon__caption__guard16ass__field__x100(fields, format, "fontsize", d.font_size_x100), _M0FP28krisl99920moon__caption__guard22parse__ass__style__rowN6colourS1069(fields, format, "primarycolour", d.primary_colour), _M0FP28krisl99920moon__caption__guard22parse__ass__style__rowN6colourS1069(fields, format, "secondarycolour", d.secondary_colour), _M0FP28krisl99920moon__caption__guard22parse__ass__style__rowN6colourS1069(fields, format, "outlinecolour", d.outline_colour), _M0FP28krisl99920moon__caption__guard22parse__ass__style__rowN6colourS1069(fields, format, "backcolour", d.back_colour), _M0FP28krisl99920moon__caption__guard16ass__field__bool(fields, format, "bold"), _M0FP28krisl99920moon__caption__guard16ass__field__bool(fields, format, "italic"), _M0FP28krisl99920moon__caption__guard16ass__field__bool(fields, format, "underline"), _M0FP28krisl99920moon__caption__guard16ass__field__bool(fields, format, "strikeout"), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "scalex", d.scale_x), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "scaley", d.scale_y), _M0FP28krisl99920moon__caption__guard16ass__field__x100(fields, format, "spacing", d.spacing_x100), _M0FP28krisl99920moon__caption__guard16ass__field__x100(fields, format, "angle", d.angle_x100), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "borderstyle", d.border_style), _M0FP28krisl99920moon__caption__guard16ass__field__x100(fields, format, "outline", d.outline_x100), _M0FP28krisl99920moon__caption__guard16ass__field__x100(fields, format, "shadow", d.shadow_x100), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "alignment", d.alignment), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "marginl", d.margin_l), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "marginr", d.margin_r), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "marginv", d.margin_v), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "encoding", d.encoding));
+  const d = _M0MP28krisl99920moon__caption__guard8AssStyle7defaultN6recordS1049;
+  return new _M0TP28krisl99920moon__caption__guard8AssStyle(_M0FP28krisl99920moon__caption__guard10ass__field(fields, format, "name"), _M0FP28krisl99920moon__caption__guard22parse__ass__style__rowN6colourS1074(fields, format, "fontname", d.font_name), _M0FP28krisl99920moon__caption__guard16ass__field__x100(fields, format, "fontsize", d.font_size_x100), _M0FP28krisl99920moon__caption__guard22parse__ass__style__rowN6colourS1074(fields, format, "primarycolour", d.primary_colour), _M0FP28krisl99920moon__caption__guard22parse__ass__style__rowN6colourS1074(fields, format, "secondarycolour", d.secondary_colour), _M0FP28krisl99920moon__caption__guard22parse__ass__style__rowN6colourS1074(fields, format, "outlinecolour", d.outline_colour), _M0FP28krisl99920moon__caption__guard22parse__ass__style__rowN6colourS1074(fields, format, "backcolour", d.back_colour), _M0FP28krisl99920moon__caption__guard16ass__field__bool(fields, format, "bold"), _M0FP28krisl99920moon__caption__guard16ass__field__bool(fields, format, "italic"), _M0FP28krisl99920moon__caption__guard16ass__field__bool(fields, format, "underline"), _M0FP28krisl99920moon__caption__guard16ass__field__bool(fields, format, "strikeout"), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "scalex", d.scale_x), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "scaley", d.scale_y), _M0FP28krisl99920moon__caption__guard16ass__field__x100(fields, format, "spacing", d.spacing_x100), _M0FP28krisl99920moon__caption__guard16ass__field__x100(fields, format, "angle", d.angle_x100), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "borderstyle", d.border_style), _M0FP28krisl99920moon__caption__guard16ass__field__x100(fields, format, "outline", d.outline_x100), _M0FP28krisl99920moon__caption__guard16ass__field__x100(fields, format, "shadow", d.shadow_x100), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "alignment", d.alignment), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "marginl", d.margin_l), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "marginr", d.margin_r), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "marginv", d.margin_v), _M0FP28krisl99920moon__caption__guard15ass__field__int(fields, format, "encoding", d.encoding));
 }
 function _M0FP28krisl99920moon__caption__guard11join__lines(lines) {
   const out = _M0MPB13StringBuilder21StringBuilder_2einner(8);
@@ -2480,29 +2504,40 @@ function _M0FP28krisl99920moon__caption__guard16parse__timestamp(s) {
   const _bind$3 = text.length;
   const _bind$4 = _M0MPC16string6String28unsafe__clamp__start__offset(text, 0, _bind$3, _bind$2);
   const frac_text = _M0MPC16string10StringView9to__owned(new _M0TPC16string10StringView(text, _bind$4, _bind$3));
-  const _bind$5 = _M0FP28krisl99920moon__caption__guard11parse__uint(frac_text);
-  let frac;
-  if (_bind$5 === undefined) {
+  const frac_chars = _M0MPC16string6String9to__array(_M0FP28krisl99920moon__caption__guard10trim__text(frac_text));
+  if (frac_chars.len === 0) {
     return undefined;
-  } else {
-    const _Some = _bind$5;
-    frac = _Some;
   }
-  let millis = frac;
-  let digits = frac_text.length;
+  let millis = 0;
+  const _bind$5 = frac_chars.len;
+  let _tmp$2 = 0;
   while (true) {
-    if (digits < 3) {
-      millis = Math.imul(millis, 10) | 0;
-      digits = digits + 1 | 0;
+    const i = _tmp$2;
+    if (i < _bind$5) {
+      if (i < 0 || i >= frac_chars.len) {
+        $panic();
+      }
+      if (!_M0MPC14char4Char16is__ascii__digit(frac_chars.buf[i])) {
+        return undefined;
+      }
+      if (i < 3) {
+        const _tmp$3 = Math.imul(millis, 10) | 0;
+        if (i < 0 || i >= frac_chars.len) {
+          $panic();
+        }
+        millis = _tmp$3 + (frac_chars.buf[i] - 48 | 0) | 0;
+      }
+      _tmp$2 = i + 1 | 0;
       continue;
     } else {
       break;
     }
   }
+  let taken = frac_chars.len;
   while (true) {
-    if (digits > 3) {
-      millis = millis / 10 | 0;
-      digits = digits - 1 | 0;
+    if (taken < 3) {
+      millis = Math.imul(millis, 10) | 0;
+      taken = taken + 1 | 0;
       continue;
     } else {
       break;
@@ -2513,24 +2548,25 @@ function _M0FP28krisl99920moon__caption__guard16parse__timestamp(s) {
   const _bind$8 = _M0MPC16string6String28unsafe__clamp__start__offset(text, 0, _bind$7, 0);
   const _bind$9 = _M0MPC16string6String26unsafe__clamp__end__offset(text, 0, _bind$8, _bind$7, _bind$6);
   const clock = _M0MPC16string10StringView9to__owned(new _M0TPC16string10StringView(text, _bind$8, _bind$9));
-  const _p = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(clock, _M0FP28krisl99920moon__caption__guard16parse__timestampN6recordS1104));
+  const _p = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(clock, _M0FP28krisl99920moon__caption__guard16parse__timestampN6recordS1109));
   const _p$2 = _M0MPC15array5Array20unsafe__make__uninitGsE(_p.len);
   const _p$3 = _p.len;
   const _p$4 = _p.buf;
-  let _tmp$2 = 0;
+  let _tmp$3 = 0;
   while (true) {
-    const _p$5 = _tmp$2;
+    const _p$5 = _tmp$3;
     if (_p$5 < _p$3) {
       const _p$6 = _p$4[_p$5];
       const _p$7 = _M0MPC16string10StringView9to__owned(_p$6);
       _p$2.buf[_p$5] = _p$7;
-      _tmp$2 = _p$5 + 1 | 0;
+      _tmp$3 = _p$5 + 1 | 0;
       continue;
     } else {
       break;
     }
   }
   const parts = _p$2;
+  let total_seconds;
   if (parts.len === 3) {
     if (0 >= parts.len) {
       $panic();
@@ -2568,7 +2604,7 @@ function _M0FP28krisl99920moon__caption__guard16parse__timestamp(s) {
     if (m >= 60 || sec >= 60) {
       return undefined;
     }
-    return (Math.imul((Math.imul((Math.imul(h, 60) | 0) + m | 0, 60) | 0) + sec | 0, 1000) | 0) + millis | 0;
+    total_seconds = BigInt.asUintN(64, BigInt.asUintN(64, BigInt.asUintN(64, BigInt.asUintN(64, BigInt.asUintN(64, BigInt(h)) * 60n) + BigInt.asUintN(64, BigInt(m))) * 60n) + BigInt.asUintN(64, BigInt(sec)));
   } else {
     if (parts.len === 2) {
       if (0 >= parts.len) {
@@ -2596,11 +2632,13 @@ function _M0FP28krisl99920moon__caption__guard16parse__timestamp(s) {
       if (sec >= 60) {
         return undefined;
       }
-      return (Math.imul((Math.imul(m, 60) | 0) + sec | 0, 1000) | 0) + millis | 0;
+      total_seconds = BigInt.asUintN(64, BigInt.asUintN(64, BigInt.asUintN(64, BigInt(m)) * 60n) + BigInt.asUintN(64, BigInt(sec)));
     } else {
       return undefined;
     }
   }
+  const total_ms = BigInt.asUintN(64, BigInt.asUintN(64, total_seconds * 1000n) + BigInt.asUintN(64, BigInt(millis)));
+  return BigInt.asIntN(64, total_ms) > BigInt.asIntN(64, 2147483647n) ? undefined : Number(BigInt.asIntN(32, total_ms)) | 0;
 }
 function _M0FP28krisl99920moon__caption__guard21parse__ass__timestamp(s) {
   return _M0FP28krisl99920moon__caption__guard16parse__timestamp(s);
@@ -2720,7 +2758,7 @@ function _M0FP28krisl99920moon__caption__guard20parse__ass__document(source) {
           $panic();
         }
         const line = lines.buf[line_no];
-        if (_M0MPC16string6String11has__prefix(line, _M0FP28krisl99920moon__caption__guard20parse__ass__documentN6recordS1170)) {
+        if (_M0MPC16string6String11has__prefix(line, _M0FP28krisl99920moon__caption__guard20parse__ass__documentN6recordS1177)) {
           section = _M0FP28krisl99920moon__caption__guard12lower__ascii(line);
           break _L;
         }
@@ -2784,7 +2822,7 @@ function _M0FP28krisl99920moon__caption__guard20parse__ass__document(source) {
             if (_M0FP28krisl99920moon__caption__guard16starts__with__ci(line, "Format:")) {
               const _bind$2 = line.length;
               const _bind$3 = _M0MPC16string6String28unsafe__clamp__start__offset(line, 0, _bind$2, 7);
-              const _p = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(_M0MPC16string10StringView9to__owned(new _M0TPC16string10StringView(line, _bind$3, _bind$2)), _M0FP28krisl99920moon__caption__guard20parse__ass__documentN6recordS1171));
+              const _p = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(_M0MPC16string10StringView9to__owned(new _M0TPC16string10StringView(line, _bind$3, _bind$2)), _M0FP28krisl99920moon__caption__guard20parse__ass__documentN6recordS1178));
               const _p$2 = _M0MPC15array5Array20unsafe__make__uninitGsE(_p.len);
               const _p$3 = _p.len;
               const _p$4 = _p.buf;
@@ -2826,7 +2864,7 @@ function _M0FP28krisl99920moon__caption__guard20parse__ass__document(source) {
               if (_M0FP28krisl99920moon__caption__guard16starts__with__ci(line, "Format:")) {
                 const _bind$2 = line.length;
                 const _bind$3 = _M0MPC16string6String28unsafe__clamp__start__offset(line, 0, _bind$2, 7);
-                const _p = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(_M0MPC16string10StringView9to__owned(new _M0TPC16string10StringView(line, _bind$3, _bind$2)), _M0FP28krisl99920moon__caption__guard20parse__ass__documentN6recordS1172));
+                const _p = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(_M0MPC16string10StringView9to__owned(new _M0TPC16string10StringView(line, _bind$3, _bind$2)), _M0FP28krisl99920moon__caption__guard20parse__ass__documentN6recordS1179));
                 const _p$2 = _M0MPC15array5Array20unsafe__make__uninitGsE(_p.len);
                 const _p$3 = _p.len;
                 const _p$4 = _p.buf;
@@ -3003,7 +3041,7 @@ function _M0FP28krisl99920moon__caption__guard25parse__vtt__cue__settings(s) {
         }
         const key = _M0FP28krisl99920moon__caption__guard12lower__ascii(_M0FP28krisl99920moon__caption__guard12chars__slice(chars, 0, colon));
         const value = _M0FP28krisl99920moon__caption__guard12chars__slice(chars, colon + 1 | 0, chars.len);
-        const _p = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(value, _M0FP28krisl99920moon__caption__guard25parse__vtt__cue__settingsN6recordS1236));
+        const _p = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(value, _M0FP28krisl99920moon__caption__guard25parse__vtt__cue__settingsN6recordS1243));
         const _p$2 = _M0MPC15array5Array20unsafe__make__uninitGsE(_p.len);
         const _p$3 = _p.len;
         const _p$4 = _p.buf;
@@ -3323,7 +3361,7 @@ function _M0FP28krisl99920moon__caption__guard20extract__vtt__voices(text) {
       const head = _M0FP28krisl99920moon__caption__guard12chars__slice(tag_chars, 0, split_at);
       const voice = _M0FP28krisl99920moon__caption__guard10trim__text(_M0FP28krisl99920moon__caption__guard12chars__slice(tag_chars, split_at, tag_chars.len));
       const classes = new _M0TPB5ArrayGsE([], 0);
-      const _p = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(head, _M0FP28krisl99920moon__caption__guard20extract__vtt__voicesN6recordS1308));
+      const _p = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(head, _M0FP28krisl99920moon__caption__guard20extract__vtt__voicesN6recordS1315));
       const _p$2 = _M0MPC15array5Array20unsafe__make__uninitGsE(_p.len);
       const _p$3 = _p.len;
       const _p$4 = _p.buf;
@@ -3629,7 +3667,7 @@ function _M0FP28krisl99920moon__caption__guard20parse__vtt__document(source) {
     if (_bind < 0 || _bind >= lines.len) {
       $panic();
     }
-    _tmp = _M0MPC16string6String11has__prefix(lines.buf[_bind], _M0FP28krisl99920moon__caption__guard20parse__vtt__documentN6recordS1395);
+    _tmp = _M0MPC16string6String11has__prefix(lines.buf[_bind], _M0FP28krisl99920moon__caption__guard20parse__vtt__documentN6recordS1402);
   } else {
     _tmp = false;
   }
@@ -3659,7 +3697,7 @@ function _M0FP28krisl99920moon__caption__guard20parse__vtt__document(source) {
           if (_bind$4 < 0 || _bind$4 >= lines.len) {
             $panic();
           }
-          if (_M0MPC16string6String8contains(lines.buf[_bind$4], _M0FP28krisl99920moon__caption__guard20parse__vtt__documentN6recordS1396)) {
+          if (_M0MPC16string6String8contains(lines.buf[_bind$4], _M0FP28krisl99920moon__caption__guard20parse__vtt__documentN6recordS1403)) {
             const _bind$5 = i;
             if (_bind$5 < 0 || _bind$5 >= lines.len) {
               $panic();
@@ -3707,7 +3745,7 @@ function _M0FP28krisl99920moon__caption__guard20parse__vtt__document(source) {
       if (_bind$2 < 0 || _bind$2 >= lines.len) {
         $panic();
       }
-      if (_M0MPC16string6String11has__prefix(lines.buf[_bind$2], _M0FP28krisl99920moon__caption__guard20parse__vtt__documentN6recordS1397)) {
+      if (_M0MPC16string6String11has__prefix(lines.buf[_bind$2], _M0FP28krisl99920moon__caption__guard20parse__vtt__documentN6recordS1404)) {
         _tmp$2 = true;
       } else {
         let _tmp$3;
@@ -4853,7 +4891,7 @@ function _M0FP28krisl99920moon__caption__guard10parse__ass(source) {
           $panic();
         }
         const line = lines.buf[line_no];
-        if (_M0MPC16string6String11has__prefix(line, _M0FP28krisl99920moon__caption__guard10parse__assN6recordS1690)) {
+        if (_M0MPC16string6String11has__prefix(line, _M0FP28krisl99920moon__caption__guard10parse__assN6recordS1697)) {
           in_events = _M0FP28krisl99920moon__caption__guard12lower__ascii(line) === "[events]";
           break _L;
         }
@@ -4863,7 +4901,7 @@ function _M0FP28krisl99920moon__caption__guard10parse__ass(source) {
         if (_M0FP28krisl99920moon__caption__guard16starts__with__ci(line, "Format:")) {
           const _bind$4 = line.length;
           const _bind$5 = _M0MPC16string6String28unsafe__clamp__start__offset(line, 0, _bind$4, 7);
-          const _p = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(_M0MPC16string10StringView9to__owned(new _M0TPC16string10StringView(line, _bind$5, _bind$4)), _M0FP28krisl99920moon__caption__guard10parse__assN6recordS1691));
+          const _p = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(_M0MPC16string10StringView9to__owned(new _M0TPC16string10StringView(line, _bind$5, _bind$4)), _M0FP28krisl99920moon__caption__guard10parse__assN6recordS1698));
           const _p$2 = _M0MPC15array5Array20unsafe__make__uninitGsE(_p.len);
           const _p$3 = _p.len;
           const _p$4 = _p.buf;
@@ -4991,7 +5029,7 @@ function _M0FP28krisl99920moon__caption__guard16parse__subtitles(source) {
         if (lower === "[script info]") {
           has_script_info = true;
         } else {
-          if (_M0MPC16string6String11has__prefix(lower, _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1733)) {
+          if (_M0MPC16string6String11has__prefix(lower, _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1740)) {
             has_dialogue = true;
           }
         }
@@ -5032,7 +5070,7 @@ function _M0FP28krisl99920moon__caption__guard16parse__subtitles(source) {
     if (_bind$3 < 0 || _bind$3 >= lines.len) {
       $panic();
     }
-    _tmp$2 = _M0MPC16string6String11has__prefix(lines.buf[_bind$3], _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1734);
+    _tmp$2 = _M0MPC16string6String11has__prefix(lines.buf[_bind$3], _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1741);
   } else {
     _tmp$2 = false;
   }
@@ -5052,7 +5090,7 @@ function _M0FP28krisl99920moon__caption__guard16parse__subtitles(source) {
           if (_bind$4 < 0 || _bind$4 >= lines.len) {
             $panic();
           }
-          if (_M0MPC16string6String8contains(lines.buf[_bind$4], _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1735)) {
+          if (_M0MPC16string6String8contains(lines.buf[_bind$4], _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1742)) {
             const _bind$5 = i;
             if (_bind$5 < 0 || _bind$5 >= lines.len) {
               $panic();
@@ -5093,7 +5131,7 @@ function _M0FP28krisl99920moon__caption__guard16parse__subtitles(source) {
       if (_bind$4 < 0 || _bind$4 >= lines.len) {
         $panic();
       }
-      if (_M0MPC16string6String11has__prefix(lines.buf[_bind$4], _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1736)) {
+      if (_M0MPC16string6String11has__prefix(lines.buf[_bind$4], _M0FP28krisl99920moon__caption__guard16parse__subtitlesN6recordS1743)) {
         _tmp$3 = true;
       } else {
         let _tmp$4;
@@ -5651,7 +5689,7 @@ function _M0FP28krisl99920moon__caption__guard35extend__for__reading__speed_2ein
   }
   return new _M0TP28krisl99920moon__caption__guard10FixOutcome(out, changes);
 }
-function _M0FP28krisl99920moon__caption__guard13scale__timingN5scaleS1905(numerator, denominator, ms) {
+function _M0FP28krisl99920moon__caption__guard13scale__timingN5scaleS1912(numerator, denominator, ms) {
   if (ms <= 0) {
     return 0;
   } else {
@@ -5675,8 +5713,8 @@ function _M0FP28krisl99920moon__caption__guard13scale__timing(cues, numerator, d
     const _ = _tmp;
     if (_ < _bind) {
       const cue = _bind$2[_];
-      const start = _M0FP28krisl99920moon__caption__guard13scale__timingN5scaleS1905(numerator, denominator, cue.start_ms);
-      let end = _M0FP28krisl99920moon__caption__guard13scale__timingN5scaleS1905(numerator, denominator, cue.end_ms);
+      const start = _M0FP28krisl99920moon__caption__guard13scale__timingN5scaleS1912(numerator, denominator, cue.start_ms);
+      let end = _M0FP28krisl99920moon__caption__guard13scale__timingN5scaleS1912(numerator, denominator, cue.end_ms);
       if (cue.end_ms > cue.start_ms && end <= start) {
         end = start + 1 | 0;
       }
@@ -5786,7 +5824,7 @@ function _M0FP28krisl99920moon__caption__guard14detect__format(source) {
         if (lower === "[script info]") {
           has_script_info = true;
         } else {
-          if (_M0MPC16string6String11has__prefix(lower, _M0FP28krisl99920moon__caption__guard14detect__formatN6recordS1946)) {
+          if (_M0MPC16string6String11has__prefix(lower, _M0FP28krisl99920moon__caption__guard14detect__formatN6recordS1953)) {
             has_dialogue = true;
           }
         }
@@ -5809,7 +5847,7 @@ function _M0FP28krisl99920moon__caption__guard14detect__format(source) {
       if (0 >= lines.len) {
         $panic();
       }
-      if (_M0MPC16string6String11has__prefix(lines.buf[0], _M0FP28krisl99920moon__caption__guard14detect__formatN6recordS1947)) {
+      if (_M0MPC16string6String11has__prefix(lines.buf[0], _M0FP28krisl99920moon__caption__guard14detect__formatN6recordS1954)) {
         _tmp$3 = true;
       } else {
         let _tmp$4;
@@ -5817,7 +5855,7 @@ function _M0FP28krisl99920moon__caption__guard14detect__format(source) {
           if (1 >= lines.len) {
             $panic();
           }
-          _tmp$4 = _M0MPC16string6String11has__prefix(lines.buf[1], _M0FP28krisl99920moon__caption__guard14detect__formatN6recordS1948);
+          _tmp$4 = _M0MPC16string6String11has__prefix(lines.buf[1], _M0FP28krisl99920moon__caption__guard14detect__formatN6recordS1955);
         } else {
           _tmp$4 = false;
         }
@@ -6380,7 +6418,7 @@ function _M0FP48krisl99920moon__caption__guard3web6bridge11diags__json(diags) {
   return out.val;
 }
 function _M0FP48krisl99920moon__caption__guard3web6bridge9has__flag(flags_csv, name) {
-  const _it = _M0MPC16string6String5split(flags_csv, _M0FP48krisl99920moon__caption__guard3web6bridge9has__flagN6recordS2082);
+  const _it = _M0MPC16string6String5split(flags_csv, _M0FP48krisl99920moon__caption__guard3web6bridge9has__flagN6recordS2089);
   while (true) {
     const _bind = _M0MPB4Iter4nextGRPC16string10StringViewE(_it);
     if (_bind === undefined) {
@@ -6445,7 +6483,7 @@ function _M0FP48krisl99920moon__caption__guard3web6bridge10parse__int(raw) {
   return Math.imul(sign, value) | 0;
 }
 function _M0FP48krisl99920moon__caption__guard3web6bridge18options__from__csv(csv) {
-  const parts = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(csv, _M0FP48krisl99920moon__caption__guard3web6bridge18options__from__csvN6recordS2098));
+  const parts = _M0MPB4Iter9to__arrayGRPC16string10StringViewE(_M0MPC16string6String5split(csv, _M0FP48krisl99920moon__caption__guard3web6bridge18options__from__csvN6recordS2105));
   if (parts.len !== 6) {
     return _M0MP28krisl99920moon__caption__guard9QcOptions7defaultN6recordS877;
   }

@@ -94,9 +94,15 @@ pub fn strip_markup(Array[Cue]) -> FixOutcome
 
 pub fn to_ass(Array[Cue], title? : String) -> String
 
+pub fn to_ass_document(AssDocument) -> String
+
 pub fn to_srt(Array[Cue]) -> String
 
+pub fn to_srt_detailed(SrtOutcome) -> String
+
 pub fn to_vtt(Array[Cue]) -> String
+
+pub fn to_vtt_document(VttDocument) -> String
 
 pub fn validate(Array[Cue], options? : QcOptions) -> Array[Diagnostic]
 

@@ -1081,8 +1081,8 @@ test "property: timestamp components, fraction scaling, invalid fields" {
 /// A valid timestamp with a few random single-character edits: the
 /// near-miss inputs a forgiving parser actually meets. Insertions are
 /// non-digits so digit runs stay bounded; growing a field to five
-/// digits (e.g. a 12345-hour timestamp) currently overflows Int32 and
-/// wraps instead of returning None, which is not locked in here.
+/// digits (e.g. a 12345-hour timestamp) is rejected by the overflow
+/// guard in `parse_timestamp` (see overflow_test.mbt).
 fn prop_corrupt_timestamp(rng : PropRng) -> String {
   let base = prop_pick(rng, [
     "00:01:02,500", "01:02.500", "12:34:56,789", "00:00:00,001", "1:02:03.04",

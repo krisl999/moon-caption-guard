@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.0
+
+- Document-level round-trip rendering (`document.mbt`):
+  `to_ass_document` / `to_vtt_document` / `to_srt_detailed` write the
+  spec layer back out (ASS styles, event metadata and comments,
+  WebVTT header/identifiers/settings, SRT source numbering and
+  coordinates); rendering is idempotent. CLI `--preserve` exposes it.
+- Overflow guards: over-wide timestamps, coordinates, percentages,
+  style decimals and HTML entities are rejected/kept verbatim instead
+  of silently wrapping Int32.
+- Web demo polish: full keyboard/ARIA support, empty/error states,
+  one-click realistic samples, health/issue-composition views,
+  mobile layout. New examples `film-bilingual.srt`,
+  `course-markup.vtt`. Tests 86 -> 103.
+
 ## 0.9.0
 
 - CLI `--inspect`: structured spec detail per format (ASS styles and

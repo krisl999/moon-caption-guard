@@ -24,7 +24,9 @@ fn chars_slice(chars : Array[Char], lo : Int32, hi : Int32) -> String {
 }
 
 ///|
-/// Parse a signed integer (`-12`, `+3`, ` 42 `). `None` for anything else.
+/// Parse a signed integer (`-12`, `+3`, ` 42 `). `None` for anything else,
+/// including magnitudes outside the Int32 range: `-2147483648` parses,
+/// `2147483648` and `-2147483649` do not, and nothing wraps.
 fn parse_signed_int(s : String) -> Int32? {
   let text = trim_text(s)
   let chars = text.to_array()
@@ -32,31 +34,45 @@ fn parse_signed_int(s : String) -> Int32? {
     return None
   }
   let mut i = 0
-  let mut sign = 1
+  let mut sign = (1).to_int64()
   if chars[0] == '-' || chars[0] == '+' {
     if chars[0] == '-' {
-      sign = -1
+      sign = (-1).to_int64()
     }
     i = 1
   }
   if i >= chars.length() {
     return None
   }
-  let mut value = 0
+  // Magnitude in Int64, capped by sign so the Int32 minimum is
+  // reachable; bail out the moment the cap is passed, however many
+  // digits follow. Leading zeros never grow the value.
+  let limit = if sign < (0).to_int64() {
+    (2147483647).to_int64() + (1).to_int64()
+  } else {
+    (2147483647).to_int64()
+  }
+  let mut value = (0).to_int64()
   while i < chars.length() {
     if !chars[i].is_ascii_digit() {
       return None
     }
-    value = value * 10 + (chars[i].to_int() - '0'.to_int())
+    value = value * (10).to_int64() +
+      (chars[i].to_int() - '0'.to_int()).to_int64()
+    if value > limit {
+      return None
+    }
     i += 1
   }
-  Some(sign * value)
+  Some((sign * value).to_int())
 }
 
 ///|
 /// Parse a decimal number into hundredths: `"48.5"` -> `4850`,
 /// `"-2.25"` -> `-225`, `".5"` -> `50`, `"7"` -> `700`. Digits beyond
-/// the second fractional place are truncated. `None` for malformed input.
+/// the second fractional place are truncated. `None` for malformed
+/// input and for magnitudes whose hundredths leave the Int32 range
+/// (`"21474836.47"` and `"-21474836.48"` are the extremes).
 fn parse_decimal_x100(s : String) -> Int32? {
   let text = trim_text(s)
   let chars = text.to_array()
@@ -71,10 +87,17 @@ fn parse_decimal_x100(s : String) -> Int32? {
     }
     i = 1
   }
-  let mut whole = 0
+  // Whole part in Int64. Once it passes 21474836 its hundredths
+  // exceed even the negative Int32 limit, so bail out at once
+  // instead of accumulating an over-wide digit run into a wrap.
+  let mut whole = (0).to_int64()
   let mut whole_digits = 0
   while i < chars.length() && chars[i].is_ascii_digit() {
-    whole = whole * 10 + (chars[i].to_int() - '0'.to_int())
+    whole = whole * (10).to_int64() +
+      (chars[i].to_int() - '0'.to_int()).to_int64()
+    if whole > (21474836).to_int64() {
+      return None
+    }
     whole_digits += 1
     i += 1
   }
@@ -97,7 +120,17 @@ fn parse_decimal_x100(s : String) -> Int32? {
     frac *= 10
     frac_digits += 1
   }
-  Some(sign * (whole * 100 + frac))
+  let magnitude = whole * (100).to_int64() + frac.to_int64()
+  let limit = if sign < 0 {
+    (2147483647).to_int64() + (1).to_int64()
+  } else {
+    (2147483647).to_int64()
+  }
+  if magnitude > limit {
+    None
+  } else {
+    Some((sign.to_int64() * magnitude).to_int())
+  }
 }
 
 ///|
@@ -105,9 +138,13 @@ fn parse_decimal_x100(s : String) -> Int32? {
 /// `4800` -> `"48"`, `-225` -> `"-2.25"`, `50` -> `"0.5"`.
 fn format_x100(value : Int32) -> String {
   let sign = if value < 0 { "-" } else { "" }
-  let abs = if value < 0 { -value } else { value }
-  let whole = abs / 100
-  let frac = abs % 100
+  // Magnitude in Int64: negating the Int32 minimum has no Int32
+  // result and would wrap back to itself, so `-2147483648` must
+  // still render as "-21474836.48".
+  let magnitude = value.to_int64()
+  let abs = if magnitude < (0).to_int64() { -magnitude } else { magnitude }
+  let whole = (abs / (100).to_int64()).to_int()
+  let frac = (abs % (100).to_int64()).to_int()
   if frac == 0 {
     sign + whole.to_string()
   } else if frac % 10 == 0 {
@@ -264,9 +301,18 @@ pub fn decode_html_entities(text : String) -> String {
             break
           }
           code = code * 16 + digit
+          if code > 0x10FFFF {
+            // Over-wide reference: mark it unusable (kept verbatim
+            // below) instead of letting further digits wrap the
+            // value back into range, e.g. `&#x100000041;` -> "A".
+            code = -1
+            break
+          }
         }
       }
     } else if body.has_prefix("#") {
+      // `parse_uint` rejects magnitudes past the Int32 range, so an
+      // over-wide decimal reference is kept verbatim, never wrapped.
       code = match parse_uint(chars_slice(body.to_array(), 1, body.length())) {
         Some(v) => v
         None => -1
