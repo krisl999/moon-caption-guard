@@ -1,0 +1,11 @@
+WEBVTT - settings demo
+
+NOTE
+Cue settings, voice and timestamp tags demo.
+
+intro
+00:00:01.000 --> 00:00:03.500 align:center position:50% line:90% size:80%
+<v Narrator>欢迎使用 <b>MoonCaptionGuard</b></v>
+
+00:00:04.000 --> 00:00:06.500 align:start position:10%
+第二条 <00:00:05.000>带时间戳标签

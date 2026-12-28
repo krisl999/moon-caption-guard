@@ -1,0 +1,7 @@
+import {
+  "krisl999/moon_caption_guard" @lib,
+}
+
+supported_targets = "js"
+
+pkgtype(kind: "executable")

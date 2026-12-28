@@ -8,7 +8,7 @@
 重叠、闪现、单行过长、阅读速度过快等问题。MoonCaptionGuard 把这些检查做成
 可复用的库和命令行工具，可接入 CI 流水线，在字幕发布前自动拦截。
 
-## 当前能力（v0.7.0）
+## 当前能力（v0.8.0）
 
 - 解析 SRT 与 WebVTT（自动识别 `WEBVTT` 头，支持 cue 标识、cue settings、
   `NOTE` / `STYLE` / `REGION` 块）；格式错误按块报告，不中断整体解析。
@@ -58,6 +58,16 @@
   配 25fps 视频用 23976/25000），四舍五入到毫秒。
 - 文本清理 `strip_markup` / `remove_empty_cues`：去掉 `<i>`、`<font>`
   与 ASS 覆盖标记，删除无可见文本的 cue 并重新编号。
+- 规范深度层（`spec.mbt`，全部新增 API）：ASS `[V4+ Styles]` 样式表
+  解析与往返格式化、`parse_ass_document` 保留 Style/Name/Margin/
+  Effect 等事件元数据、覆盖标签结构化提取（`\pos`/`\move`/`\an`/
+  `\fad`/`\c` 等）；WebVTT `parse_vtt_document` 保留 cue identifier
+  与 settings（align/position/line/size/vertical），voice 与内嵌
+  时间戳标签提取；SRT 坐标解析、`parse_srt_detailed`；HTML 实体
+  编解码；BOM/CRLF/lone-CR 边界处理。
+- 网页演示（`web/`）：真用 MoonBit 编译到 JS 调用本库（非 JS 复刻），
+  浏览器打开 `web/index.html` 即可粘贴/拖入字幕、质检、修复、
+  转换、下载，离线可用、无外部依赖。重建见 `web/build.sh`。
 
 库本身不做文件 I/O：调用方传入字幕文本，拿回 cue、诊断或渲染结果，
 同一份代码可用于 CLI、Wasm 页面或其他 MoonBit 包。
@@ -85,7 +95,7 @@ moon run cmd/main --target native -- examples/messy.srt
 ## 快速开始
 
 ```bash
-moon test --target all   # 运行测试（39 个）
+moon test --target all   # 运行测试（86 个）
 moon run cmd/main --target native -- --help          # CLI 帮助
 moon run cmd/main --target native -- examples/messy.srt   # 质检（有问题退出码 1）
 moon run cmd/main --target native                    # 无参数运行内置演示
@@ -131,7 +141,8 @@ println(@moon_caption_guard.to_srt(fixed.cues))
 示例字幕在 `examples/`：`messy.srt`（闪现+重叠的待修复样本）、
 `clean.ass` / `clean.srt` / `clean.vtt`（干净样本）、`clean-en.srt`
 （与 `clean.ass` 对齐的英文轨，供 `--compare` 演示）、
-`long-line.srt`（拆行演示）、`markup.srt`（去标记演示）。
+`long-line.srt`（拆行演示）、`markup.srt`（去标记演示）、
+`styled.ass`（样式/定位演示）、`settings.vtt`（cue settings 演示）。
 
 ## 项目结构
 
@@ -144,9 +155,12 @@ println(@moon_caption_guard.to_srt(fixed.cues))
 - `analyze.mbt` — 格式识别、统计、双语对齐检查
 - `cmd/main/` — 命令行工具（检查/修复/转换/统计，native；无参数跑演示）
 - `examples/` — 示例字幕（待修复、干净、中英对齐、长行拆行样本）
-- `moon_caption_guard_test.mbt` — 39 个黑盒测试，覆盖解析、质检全部
-  诊断码、修复、延时、缩放、拆行、互转往返、统计、对齐与
-  JSON/SARIF 导出
+- `spec.mbt` — 规范深度层：ASS 样式表/事件元数据/覆盖标签、
+  WebVTT cue settings/voice/时间戳标签、SRT 坐标、实体转义
+- `web/` — 网页演示（MoonBit 编译到 JS，浏览器直接打开 `web/index.html`）
+- `moon_caption_guard_test.mbt` — 52 个黑盒测试；
+  `moon_caption_guard_property_test.mbt` — 34 条属性/模糊测试
+  （每条 200–500 个确定性随机案例，合计约 1 万案例/target）
 
 持续集成（`.github/workflows/stable_check.yml`）在 Ubuntu / macOS /
 Windows 上运行 `moon check --deny-warn`、格式检查、`moon build` 与
@@ -164,6 +178,9 @@ Windows 上运行 `moon check --deny-warn`、格式检查、`moon build` 与
 - [x] 短视频 / 课程 / 影视三档预设
 - [x] CLI：读取文件、输出 JSON/SARIF 诊断、非零退出码供 CI 使用
 - [x] 双语字幕对齐检查 `align_check`
+- [x] 规范深度层：ASS 样式/覆盖标签、VTT settings/voice、SRT 坐标
+- [x] 网页演示（MoonBit → JS，`web/index.html`）
+- [x] 属性/模糊测试（34 条，约 1 万随机案例/target）
 - [ ] 发布到 mooncakes.io（元数据与发布包已备好，待账号发布）
 
 ## 许可证

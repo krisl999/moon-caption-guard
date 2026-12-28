@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoonCaptionGuard · 字幕质检工作室</title>
+<meta name="description" content="纯 MoonBit 字幕质检库的浏览器演示：SRT / WebVTT / ASS 解析、质检、自动修复、格式转换，全部在本地运行。">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M68 12a42 42 0 1 0 20 66A34 34 0 0 1 68 12z' fill='%23f5c451'/%3E%3C/svg%3E">
+</head>
+<body>
+<div id="drop-overlay" hidden><div class="drop-card">松开鼠标，载入字幕文件<br><small>SRT / WebVTT / ASS / SSA</small></div></div>
+
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><path d="M68 12a42 42 0 1 0 20 66A34 34 0 0 1 68 12z" fill="currentColor"/><circle cx="76" cy="24" r="5" fill="currentColor" opacity=".65"/><circle cx="86" cy="42" r="3.4" fill="currentColor" opacity=".45"/></svg>
+    <div>
+      <h1>MoonCaptionGuard <span class="brand-sub">字幕质检工作室</span></h1>
+      <p>纯 MoonBit 库编译到 JS · 解析 / 质检 / 自动修复 / 三格式互转 · 全部在浏览器本地运行，文件不上传</p>
+    </div>
+  </div>
+  <div class="badges">
+    <span class="badge badge-amber">v0.7.0</span>
+    <span class="badge" id="engine-badge">引擎加载中…</span>
+    <span class="badge badge-ok">离线可用</span>
+  </div>
+</header>
+
+<div id="engine-error" class="engine-error" hidden>
+  ⚠ MoonBit 引擎脚本（<code>moon-caption-guard.js</code>）未能加载，质检功能不可用。
+  请确认该文件与本页面在同一目录，或按 <code>web/README.md</code> 重新构建。
+</div>
+
+<section class="toolbar card">
+  <div class="toolbar-group">
+    <span class="toolbar-label">示例</span>
+    <div class="btn-row" id="examples">
+      <button data-example="messy" class="chip chip-active">问题样本（闪现+重叠）</button>
+      <button data-example="clean" class="chip">干净 SRT</button>
+      <button data-example="vtt" class="chip">WebVTT</button>
+      <button data-example="ass" class="chip">ASS</button>
+      <button data-example="longline" class="chip">长行拆行</button>
+      <button data-example="markup" class="chip">标记清理</button>
+    </div>
+  </div>
+  <div class="toolbar-group">
+    <span class="toolbar-label">质检预设</span>
+    <div class="btn-row" id="presets">
+      <button data-preset="default" class="chip">通用</button>
+      <button data-preset="zh" class="chip chip-active">中文</button>
+      <button data-preset="short" class="chip">短视频</button>
+      <button data-preset="course" class="chip">课程</button>
+      <button data-preset="film" class="chip">影视</button>
+    </div>
+  </div>
+  <div class="toolbar-group toolbar-actions">
+    <button id="open-file" class="btn btn-ghost">📂 打开文件</button>
+    <input type="file" id="file-input" accept=".srt,.vtt,.ass,.ssa,.txt" hidden>
+    <button id="run-fix" class="btn btn-primary">一键修复 ↓</button>
+  </div>
+</section>
+
+<main class="layout">
+  <!-- ── 左：输入与选项 ─────────────────────────────── -->
+  <section class="column">
+    <div class="card panel">
+      <div class="panel-head">
+        <h2>输入字幕</h2>
+        <span class="meta" id="input-meta">—</span>
+      </div>
+      <textarea id="input" spellcheck="false" placeholder="把 SRT / WebVTT / ASS 字幕粘贴到这里，或把文件拖进窗口…"></textarea>
+      <p class="hint">支持拖放文件、粘贴文本；输入即自动质检。格式由库的 <code>detect_format</code> 自动识别。</p>
+    </div>
+
+    <div class="card panel">
+      <div class="panel-head"><h2>修复选项</h2><span class="meta">作用于「修复结果」</span></div>
+      <div class="checks">
+        <label><input type="checkbox" id="flag-wrap" checked> 长行按标点拆行 <code>wrap_lines</code></label>
+        <label><input type="checkbox" id="flag-extend" checked> 过快字幕延时到可读 <code>extend_for_reading_speed</code></label>
+        <label><input type="checkbox" id="flag-strip" checked> 去除 <code>&lt;i&gt;</code> 等标记 <code>strip_markup</code></label>
+        <label><input type="checkbox" id="flag-empty" checked> 删除空字幕条 <code>remove_empty_cues</code></label>
+      </div>
+      <p class="hint">基础修复 <code>auto_fix</code> 始终执行：排序、补最短时长、消重叠与间隔不足（后移不截断）、重新编号。</p>
+      <div class="field-grid">
+        <label class="field">整体平移（ms，正数延后）
+          <span class="field-inline">
+            <input type="number" id="shift-ms" value="0" step="100">
+            <button class="mini" data-shift="-500">−500</button>
+            <button class="mini" data-shift="500">+500</button>
+            <button class="mini" data-shift="0">归零</button>
+          </span>
+        </label>
+        <label class="field">帧率缩放 <code>scale_timing</code>
+          <select id="scale">
+            <option value="1/1">不缩放</option>
+            <option value="23976/25000">23.976 → 25 fps（23976/25000）</option>
+            <option value="25000/23976">25 → 23.976 fps（25000/23976）</option>
+            <option value="24/25">24 → 25 fps</option>
+            <option value="25/24">25 → 24 fps</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    <details class="card panel" id="thresholds-panel">
+      <summary><h2>质检阈值</h2><span class="meta" id="thresholds-meta">来自库的预设，可改</span></summary>
+      <div class="field-grid thresholds">
+        <label class="field">最短显示 ms<input type="number" id="th-min-duration" min="0" step="50"></label>
+        <label class="field">最长显示 ms<input type="number" id="th-max-duration" min="0" step="500"></label>
+        <label class="field">最小间隔 ms<input type="number" id="th-min-gap" min="0" step="10"></label>
+        <label class="field">最快阅读 字/秒<input type="number" id="th-max-cps" min="1" step="1"></label>
+        <label class="field">单行最多字<input type="number" id="th-max-line" min="1" step="1"></label>
+        <label class="field">最多行数<input type="number" id="th-max-lines" min="1" step="1"></label>
+      </div>
+      <p class="hint">改动任一数值即切换为自定义阈值（对应库的 <code>QcOptions</code> 字段）。</p>
+    </details>
+  </section>
+
+  <!-- ── 右：结果 ───────────────────────────────────── -->
+  <section class="column">
+    <div class="card panel verdict" id="verdict">
+      <div class="verdict-main">
+        <div class="verdict-icon" id="verdict-icon">…</div>
+        <div>
+          <div class="verdict-title" id="verdict-title">等待输入</div>
+          <div class="verdict-sub" id="verdict-sub">载入示例或粘贴字幕后自动质检</div>
+        </div>
+      </div>
+      <div class="verdict-counts" id="verdict-counts"></div>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="card panel">
+      <div class="panel-head"><h2>时间轴</h2><span class="meta" id="timeline-meta"></span></div>
+      <div id="timeline" class="timeline"></div>
+      <div class="timeline-axis" id="timeline-axis"></div>
+      <div class="legend">
+        <span><i class="sw sw-ok"></i>正常</span>
+        <span><i class="sw sw-warn"></i>警告</span>
+        <span><i class="sw sw-err"></i>错误</span>
+        <span class="legend-note">点击色条定位到该字幕条</span>
+      </div>
+    </div>
+
+    <div class="card panel tabs-panel">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="diags" class="tab tab-active">诊断 <span class="tab-count" id="count-diags"></span></button>
+        <button role="tab" data-tab="cues" class="tab">字幕条 <span class="tab-count" id="count-cues"></span></button>
+        <button role="tab" data-tab="fix" class="tab">修复结果 <span class="tab-count" id="count-fix"></span></button>
+        <button role="tab" data-tab="convert" class="tab">格式转换</button>
+        <button role="tab" data-tab="report" class="tab">质检报告</button>
+        <button role="tab" data-tab="align" class="tab">双语对齐</button>
+      </div>
+
+      <div class="tab-page" id="page-diags">
+        <div class="btn-row filter-row">
+          <button class="chip chip-active" data-filter="all">全部</button>
+          <button class="chip" data-filter="error">只看错误</button>
+          <button class="chip" data-filter="warning">只看警告</button>
+        </div>
+        <div id="issues"></div>
+        <div id="diag-list"></div>
+      </div>
+
+      <div class="tab-page" id="page-cues" hidden><div id="cue-list"></div></div>
+
+      <div class="tab-page" id="page-fix" hidden>
+        <div id="fix-summary"></div>
+        <h3 class="subhead">变更日志 <span class="meta">库的 <code>auto_fix_with_report</code> 等原样返回，中文为对照翻译</span></h3>
+        <ol id="change-list" class="change-list"></ol>
+        <div class="export-bar">
+          <div class="btn-row" data-format-group="fix">
+            <button class="chip chip-active" data-format="srt">SRT</button>
+            <button class="chip" data-format="vtt">WebVTT</button>
+            <button class="chip" data-format="ass">ASS</button>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-ghost" id="copy-fix">复制</button>
+            <button class="btn btn-primary" id="download-fix">⬇ 下载修复结果</button>
+            <button class="btn btn-ghost" id="apply-fix">用修复结果替换输入</button>
+          </div>
+        </div>
+        <pre class="preview" id="fix-preview"></pre>
+      </div>
+
+      <div class="tab-page" id="page-convert" hidden>
+        <p class="hint">原样转换：只换格式，不修复时间轴（库的 <code>to_srt</code> / <code>to_vtt</code> / <code>to_ass</code>）。ASS 时间精度为百分之一秒。</p>
+        <div class="export-bar">
+          <div class="btn-row" data-format-group="convert">
+            <button class="chip chip-active" data-format="srt">SRT</button>
+            <button class="chip" data-format="vtt">WebVTT</button>
+            <button class="chip" data-format="ass">ASS</button>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-ghost" id="copy-convert">复制</button>
+            <button class="btn btn-primary" id="download-convert">⬇ 下载</button>
+          </div>
+        </div>
+        <pre class="preview" id="convert-preview"></pre>
+      </div>
+
+      <div class="tab-page" id="page-report" hidden>
+        <p class="hint">库生成的 Markdown 报告（<code>markdown_report</code>），可贴进 CI 日志或 issue；JSON / SARIF 供工具消费（SARIF 可接 GitHub code scanning）。</p>
+        <div class="btn-row">
+          <button class="btn btn-ghost" id="copy-report">复制 Markdown</button>
+          <button class="btn btn-ghost" id="download-md">⬇ .md</button>
+          <button class="btn btn-ghost" id="download-json">⬇ 诊断 .json</button>
+          <button class="btn btn-ghost" id="download-sarif">⬇ .sarif</button>
+        </div>
+        <pre class="preview" id="report-preview"></pre>
+      </div>
+
+      <div class="tab-page" id="page-align" hidden>
+        <p class="hint">检查两条字幕轨是否一一对应（库的 <code>align_check</code>）：主轨是左侧输入框，下面粘贴副轨（如英文轨）。</p>
+        <div class="btn-row">
+          <button class="btn btn-ghost" id="align-example">载入对齐示例（中文 ASS + 英文 SRT）</button>
+        </div>
+        <textarea id="align-input" spellcheck="false" placeholder="粘贴第二条字幕轨（SRT / WebVTT / ASS）…"></textarea>
+        <div id="align-result"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p><strong>这是真库，不是 JS 复刻。</strong>本页的解析、质检、修复与导出全部由 MoonCaptionGuard 的 MoonBit 源码经
+  <code>moon build web/bridge --target js --release</code> 编译成的 <code>moon-caption-guard.js</code> 执行；
+  页面 JS 只负责界面渲染。构建与验证方法见 <code>web/README.md</code>，库说明见项目 <code>README.md</code>。</p>
+  <p class="meta">Apache-2.0 · 字幕内容只在本机浏览器中处理，不发送到任何服务器。</p>
+</footer>
+
+<div id="toast" hidden></div>
+<noscript><p style="padding:1rem">本演示需要 JavaScript（MoonBit 库编译为 JS 在浏览器中运行）。</p></noscript>
+<script src="moon-caption-guard.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0
+
+- Web demo (`web/`): real MoonBit compiled to JS calling this library
+  (bridge package in `web/bridge/`), paste/drop subtitles, QC report,
+  one-click fix, conversion and download, fully offline.
+- Spec-depth layer (`spec.mbt`, all additive): ASS style table
+  parsing/formatting, `parse_ass_document` with event metadata
+  (Style/Name/Margin/Effect), structured override-tag extraction
+  (pos/move/an/fad/colour), WebVTT `parse_vtt_document` preserving
+  cue identifiers and settings, voice/timestamp tag extraction, SRT
+  coordinates and `parse_srt_detailed`, HTML entity codec,
+  BOM/CRLF/lone-CR handling.
+- Tests 39 -> 86: 13 new spec tests plus 34 property/fuzz tests
+  (200-500 deterministic random cases each, ~10k cases per target).
+- Examples: `styled.ass`, `settings.vtt`.
+
 ## 0.7.0
 
 - Library: `extend_for_reading_speed` (extend too-fast cues into the

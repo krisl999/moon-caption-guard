@@ -722,3 +722,371 @@ test "repair pipeline: fix, extend, strip, wrap leaves a clean track" {
     assert_true(d.code != "non_positive_duration")
   }
 }
+
+///|
+test "ASS style table parses into typed fields" {
+  let doc = @moon_caption_guard.parse_ass_document(
+    "[Script Info]\nTitle: Demo: Part 1\nPlayResX: 1280\nPlayResY: 720\n\n" +
+    "[V4+ Styles]\n" +
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n" +
+    "Style: Default,Arial,48,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,40,1\n" +
+    "Style: Top,Microsoft YaHei,36.5,&H0000FFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0.5,0,1,2.5,1,8,20,20,30,1\n",
+  )
+  assert_eq(doc.title, "Demo: Part 1")
+  assert_eq(doc.play_res_x, 1280)
+  assert_eq(doc.play_res_y, 720)
+  assert_eq(doc.styles.length(), 2)
+  assert_eq(doc.issues.length(), 0)
+  let top = doc.styles[1]
+  assert_eq(top.name, "Top")
+  assert_eq(top.font_name, "Microsoft YaHei")
+  assert_eq(top.font_size_x100, 3650)
+  assert_eq(top.primary_colour, "&H0000FFFF")
+  assert_eq(top.back_colour, "&H64000000")
+  assert_true(top.bold)
+  assert_true(!top.italic)
+  assert_eq(top.spacing_x100, 50)
+  assert_eq(top.outline_x100, 250)
+  assert_eq(top.alignment, 8)
+  assert_eq(top.margin_v, 30)
+  let found = @moon_caption_guard.find_ass_style(doc.styles, "top")
+  assert_true(found is Some(_))
+  assert_eq(@moon_caption_guard.find_ass_style(doc.styles, "nope"), None)
+}
+
+///|
+test "ASS events expose style, speaker, margins, effect and overrides" {
+  let doc = @moon_caption_guard.parse_ass_document(
+    "[Events]\n" +
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n" +
+    "Dialogue: 1,0:00:01.00,0:00:03.50,Top,Alice,5,5,10,,{\\an8\\pos(640,50)}Hello, world\\Nsecond\n" +
+    "Comment: 0,0:00:04.00,0:00:05.00,Default,,0,0,0,,a note\n" +
+    "Dialogue: 0,0:00:06.00,0:00:07.00,Default,Bob,0,0,0,Scroll up;10;0;100,Plain\n",
+  )
+  assert_eq(doc.events.length(), 3)
+  assert_eq(doc.issues.length(), 0)
+  let first = doc.events[0]
+  assert_eq(first.layer, 1)
+  assert_eq(first.start_ms, 1000)
+  assert_eq(first.end_ms, 3500)
+  assert_eq(first.style, "Top")
+  assert_eq(first.name, "Alice")
+  assert_eq(first.margin_l, 5)
+  assert_eq(first.margin_v, 10)
+  assert_eq(first.text, "Hello, world\nsecond")
+  assert_eq(first.overrides.length(), 2)
+  assert_true(!first.is_comment)
+  assert_true(doc.events[1].is_comment)
+  assert_eq(doc.events[2].effect, "Scroll up;10;0;100")
+  assert_eq(doc.events[2].name, "Bob")
+}
+
+///|
+test "ASS style rendering round-trips and SSA styles map by name" {
+  let style = @moon_caption_guard.AssStyle::default()
+  let rendered = @moon_caption_guard.format_ass_style(style)
+  let reparsed = @moon_caption_guard.parse_ass_styles(
+    "[V4+ Styles]\n" +
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n" +
+    rendered +
+    "\n",
+  )
+  assert_eq(reparsed.length(), 1)
+  assert_eq(reparsed[0], style)
+  // SSA-era table: fewer fields, no Scale/Spacing/Underline columns.
+  let ssa = @moon_caption_guard.parse_ass_styles(
+    "[V4 Styles]\n" +
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, TertiaryColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, AlphaLevel, Encoding\n" +
+    "Style: Default,Arial,28,&HFFFFFF,&HFF0000,&H000000,&H000000,-1,0,1,2,0,2,10,10,30,0,1\n",
+  )
+  assert_eq(ssa.length(), 1)
+  assert_true(ssa[0].bold)
+  assert_true(!ssa[0].underline)
+  assert_eq(ssa[0].scale_x, 100)
+  assert_eq(ssa[0].primary_colour, "&HFFFFFF")
+  assert_eq(ssa[0].font_size_x100, 2800)
+}
+
+///|
+test "ASS override tags extract structured names and args" {
+  let tags = @moon_caption_guard.parse_ass_overrides(
+    "{\\an8\\pos(960,100)\\fad(200,300)\\c&H00FFFF&\\b1\\fs24.5\\fnArial}Hi{\\i1}there{\\rTop}",
+  )
+  assert_eq(tags.map(t => t.name), [
+    "an", "pos", "fad", "c", "b", "fs", "fn", "i", "r",
+  ])
+  assert_eq(tags[1].args, ["960", "100"])
+  assert_eq(tags[1].raw, "\\pos(960,100)")
+  assert_eq(tags[3].args, ["&H00FFFF&"])
+  assert_eq(tags[5].args, ["24.5"])
+  assert_eq(tags[6].args, ["Arial"])
+  assert_eq(tags[8].args, ["Top"])
+  // Nested transform and drawing clip keep their inner structure.
+  let nested = @moon_caption_guard.parse_ass_overrides(
+    "{\\t(0,500,\\fs30\\1c&HFF0000&)\\clip(m 0 0 l 100 0 100 100)}x",
+  )
+  assert_eq(nested.length(), 2)
+  assert_eq(nested[0].args.length(), 3)
+  assert_true(nested[0].args[2].contains("\\fs30"))
+  assert_eq(nested[1].args, ["m 0 0 l 100 0 100 100"])
+  // \N outside braces is a line break, not an override.
+  assert_eq(@moon_caption_guard.parse_ass_overrides("a\\Nb{\\b1}c").length(), 1)
+  assert_eq(@moon_caption_guard.parse_ass_overrides("plain").length(), 0)
+  // Glued bare values split by longest known tag name, case preserved.
+  let glued = @moon_caption_guard.parse_ass_overrides(
+    "{\\fscx120\\blur3\\K50\\fe128}karaoke",
+  )
+  assert_eq(glued.map(t => t.name), ["fscx", "blur", "K", "fe"])
+  assert_eq(glued[0].args, ["120"])
+  assert_eq(glued[2].args, ["50"])
+}
+
+///|
+test "ASS override typed getters: pos, move, alignment, fad, colour" {
+  assert_eq(
+    @moon_caption_guard.ass_pos("{\\pos(960.9,100)}Hi"),
+    Some((960, 100)),
+  )
+  // Later tags win.
+  assert_eq(
+    @moon_caption_guard.ass_pos("{\\pos(1,2)\\pos(3,4)}Hi"),
+    Some((3, 4)),
+  )
+  assert_eq(@moon_caption_guard.ass_pos("Hi"), None)
+  assert_eq(
+    @moon_caption_guard.ass_move("{\\move(0,100,500,100,0,1000)}Hi"),
+    Some((0, 100, 500, 100)),
+  )
+  assert_eq(@moon_caption_guard.ass_alignment("{\\an8}Hi"), Some(8))
+  assert_eq(@moon_caption_guard.ass_alignment("{\\a6}Hi"), Some(8))
+  assert_eq(@moon_caption_guard.ass_alignment("{\\a11}Hi"), Some(6))
+  assert_eq(@moon_caption_guard.ass_alignment("{\\an0}Hi"), None)
+  assert_eq(@moon_caption_guard.ass_fad("{\\fad(200,300)}Hi"), Some((200, 300)))
+  assert_eq(
+    @moon_caption_guard.ass_colour("{\\c&H00FFFF&\\3c&H0000FF&}Hi"),
+    Some("&H00FFFF&"),
+  )
+  assert_eq(
+    @moon_caption_guard.ass_colour("{\\c&H00FFFF&\\3c&H0000FF&}Hi", which=3),
+    Some("&H0000FF&"),
+  )
+  assert_eq(@moon_caption_guard.ass_colour("Hi", which=2), None)
+  assert_eq(
+    @moon_caption_guard.ass_override_args("{\\bord2.5}Hi", "bord"),
+    Some(["2.5"]),
+  )
+}
+
+///|
+test "WebVTT cue settings parse, validate and round-trip" {
+  let settings = @moon_caption_guard.parse_vtt_cue_settings(
+    "align:end line:90%,center position:50.5%,line-left size:80% vertical:rl region:fred bogus:1 align:sideways",
+  )
+  assert_eq(settings.align, "end")
+  assert_eq(settings.line_percent_x100, Some(9000))
+  assert_eq(settings.line_number, None)
+  assert_eq(settings.line_align, "center")
+  assert_eq(settings.position_percent_x100, Some(5050))
+  assert_eq(settings.position_align, "line-left")
+  assert_eq(settings.size_percent_x100, Some(8000))
+  assert_eq(settings.vertical, "rl")
+  assert_eq(settings.region, "fred")
+  assert_eq(
+    @moon_caption_guard.parse_vtt_cue_settings(
+      @moon_caption_guard.format_vtt_cue_settings(settings),
+    ),
+    settings,
+  )
+  let numbered = @moon_caption_guard.parse_vtt_cue_settings("line:-2")
+  assert_eq(numbered.line_number, Some(-2))
+  assert_eq(numbered.line_percent_x100, None)
+  assert_eq(
+    @moon_caption_guard.format_vtt_cue_settings(
+      @moon_caption_guard.VttCueSettings::default(),
+    ),
+    "",
+  )
+  assert_eq(
+    @moon_caption_guard.parse_vtt_cue_settings("align:middle size:big"),
+    @moon_caption_guard.VttCueSettings::default(),
+  )
+}
+
+///|
+test "WebVTT document exposes header, metadata, identifiers and settings" {
+  let doc = @moon_caption_guard.parse_vtt_document(
+    "WEBVTT - Episode 1\nKind: captions\nLanguage: en\n\n" +
+    "NOTE generated\n\n" +
+    "intro\n00:00:01.000 --> 00:00:04.000 align:center line:90%\n" +
+    "<v.loud Roger Bingham>Hello &amp; welcome</v>\n\n" +
+    "00:00:05.000 --> 00:00:07.000\n<00:05.500>Sing <00:06.000>along\n",
+  )
+  assert_eq(doc.header, "- Episode 1")
+  assert_eq(doc.metadata, ["Kind: captions", "Language: en"])
+  assert_eq(doc.issues.length(), 0)
+  assert_eq(doc.cues.length(), 2)
+  assert_eq(doc.cues[0].identifier, "intro")
+  assert_eq(doc.cues[0].settings.align, "center")
+  assert_eq(doc.cues[0].settings.line_percent_x100, Some(9000))
+  assert_eq(doc.cues[0].voices.length(), 1)
+  assert_eq(doc.cues[0].voices[0].voice, "Roger Bingham")
+  assert_eq(doc.cues[0].voices[0].classes, ["loud"])
+  assert_eq(doc.cues[0].voices[0].text, "Hello & welcome")
+  assert_eq(doc.cues[1].identifier, "")
+  assert_eq(doc.cues[1].timestamps, [5500, 6000])
+  // The plain parser agrees and no longer chokes on header metadata.
+  let plain = @moon_caption_guard.parse_subtitles(
+    "WEBVTT\nKind: captions\nLanguage: en\n\n" +
+    "00:00:01.000 --> 00:00:02.000\nHi\n",
+  )
+  assert_eq(plain.cues.length(), 1)
+  assert_eq(plain.issues.length(), 0)
+  let no_header = @moon_caption_guard.parse_vtt_document(
+    "00:00:01.000 --> 00:00:02.000\nHi\n",
+  )
+  assert_eq(no_header.cues.length(), 1)
+  assert_eq(no_header.issues.length(), 1)
+}
+
+///|
+test "WebVTT voice spans and inline timestamps handle edge cases" {
+  let voices = @moon_caption_guard.extract_vtt_voices(
+    "<v Alice>Hi <i>there</i></v> and <v Bob>unclosed &lt;tag&gt;",
+  )
+  assert_eq(voices.length(), 2)
+  assert_eq(voices[0].voice, "Alice")
+  assert_eq(voices[0].text, "Hi there")
+  assert_eq(voices[1].voice, "Bob")
+  assert_eq(voices[1].text, "unclosed <tag>")
+  assert_eq(@moon_caption_guard.extract_vtt_voices("no voices").length(), 0)
+  assert_eq(
+    @moon_caption_guard.extract_vtt_timestamps(
+      "<00:01.500>one <i>two</i> <00:00:03.250>three <bogus>",
+    ),
+    [1500, 3250],
+  )
+}
+
+///|
+test "SRT coordinates and source numbering are exposed" {
+  let outcome = @moon_caption_guard.parse_srt_detailed(
+    "7\n00:00:01,000 --> 00:00:03,000 X1:100 X2:600 Y1:400 Y2:450\nPlaced\n\n" +
+    "8\n00:00:04,000 --> 00:00:05,000\nPlain\n",
+  )
+  assert_eq(outcome.cues.length(), 2)
+  assert_eq(outcome.issues.length(), 0)
+  assert_eq(outcome.cues[0].index, 1)
+  assert_eq(outcome.cues[0].source_index, 7)
+  let coords = outcome.cues[0].coordinates
+  assert_true(coords is Some(_))
+  match coords {
+    Some(c) => {
+      assert_eq(c.x1, 100)
+      assert_eq(c.y2, 450)
+      assert_eq(
+        @moon_caption_guard.format_srt_coordinates(c),
+        "X1:100 X2:600 Y1:400 Y2:450",
+      )
+    }
+    None => assert_true(false)
+  }
+  assert_eq(outcome.cues[1].coordinates, None)
+  // Any order, any case; partial sets are rejected.
+  assert_true(
+    @moon_caption_guard.parse_srt_coordinates("y2:9 x1:1 Y1:2 x2:3") is Some(_),
+  )
+  assert_eq(@moon_caption_guard.parse_srt_coordinates("X1:1 X2:2"), None)
+  assert_eq(@moon_caption_guard.parse_srt_coordinates(""), None)
+}
+
+///|
+test "BOM, CRLF and lone CR parse identically across formats" {
+  let vtt = @moon_caption_guard.parse_subtitles(
+    "\u{FEFF}WEBVTT\r\n\r\n00:00:01.000 --> 00:00:02.000\r\nHi\r\n",
+  )
+  assert_eq(vtt.cues.length(), 1)
+  assert_eq(vtt.cues[0].text, "Hi")
+  assert_eq(vtt.issues.length(), 0)
+  let srt = @moon_caption_guard.parse_subtitles(
+    "\u{FEFF}1\r00:00:01,000 --> 00:00:02,000\rHi\r\r" +
+    "2\r00:00:03,000 --> 00:00:04,000\rThere\r",
+  )
+  assert_eq(srt.cues.length(), 2)
+  assert_eq(srt.cues[1].text, "There")
+  let ass = @moon_caption_guard.parse_ass_document(
+    "\u{FEFF}[Events]\r\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\r\n" +
+    "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hi\r\n",
+  )
+  assert_eq(ass.events.length(), 1)
+  assert_eq(ass.events[0].text, "Hi")
+  assert_eq(
+    @moon_caption_guard.normalize_newlines("\u{FEFF}a\r\nb\rc\nd"),
+    "a\nb\nc\nd",
+  )
+}
+
+///|
+test "HTML entities decode, encode and round-trip" {
+  assert_eq(
+    @moon_caption_guard.decode_html_entities(
+      "&lt;i&gt;Tom &amp; Jerry&#39;s &#x4F60;&#22909; &hellip;&nbsp;end",
+    ),
+    "<i>Tom & Jerry's \u{4F60}\u{597D} \u{2026}\u{00A0}end",
+  )
+  // Unknown, malformed and out-of-range references stay verbatim.
+  assert_eq(
+    @moon_caption_guard.decode_html_entities("&bogus; &amp &#xD800; &#0; a & b"),
+    "&bogus; &amp &#xD800; &#0; a & b",
+  )
+  assert_eq(
+    @moon_caption_guard.encode_html_entities("<a href=\"x\">&'"),
+    "&lt;a href=&quot;x&quot;&gt;&amp;&#39;",
+  )
+  let original = "5 < 6 & 7 > 2 \"quoted\" 'apos' \u{00A0}nbsp \u{4F60}\u{597D}"
+  assert_eq(
+    @moon_caption_guard.decode_html_entities(
+      @moon_caption_guard.encode_html_entities(original),
+    ),
+    original,
+  )
+}
+
+///|
+test "ASS document reports malformed rows and honours reordered Format" {
+  let doc = @moon_caption_guard.parse_ass_document(
+    "[V4+ Styles]\nFormat: Name, Fontsize, Fontname\n" +
+    "Style: Big,72,Verdana\nStyle: Broken,12\n\n" +
+    "[Events]\nFormat: Start, End, Text, Style\n" +
+    "Dialogue: 0:00:01.00,0:00:02.00,Hello, world,Big\n" +
+    "Dialogue: bogus,0:00:02.00,Lost,Big\n",
+  )
+  assert_eq(doc.styles.length(), 1)
+  assert_eq(doc.styles[0].font_name, "Verdana")
+  assert_eq(doc.styles[0].font_size_x100, 7200)
+  assert_eq(doc.events.length(), 1)
+  assert_eq(doc.events[0].text, "Hello, world")
+  assert_eq(doc.events[0].style, "Big")
+  assert_eq(doc.issues.length(), 2)
+}
+
+///|
+test "detailed parsers agree with the plain parsers" {
+  let vtt_source = "WEBVTT\n\nid1\n00:00:01.000 --> 00:00:02.500 align:start\nOne\n\n" +
+    "00:00:03.000 --> 00:00:04.000\nTwo\n"
+  let plain = @moon_caption_guard.parse_subtitles(vtt_source)
+  let detailed = @moon_caption_guard.parse_vtt_document(vtt_source)
+  assert_eq(detailed.cues.length(), plain.cues.length())
+  for i in 0..<plain.cues.length() {
+    assert_eq(detailed.cues[i].start_ms, plain.cues[i].start_ms)
+    assert_eq(detailed.cues[i].end_ms, plain.cues[i].end_ms)
+    assert_eq(detailed.cues[i].text, plain.cues[i].text)
+  }
+  let ass_source = "[Events]\n" +
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n" +
+    "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\b1}One\n"
+  let plain_ass = @moon_caption_guard.parse_ass(ass_source)
+  let doc = @moon_caption_guard.parse_ass_document(ass_source)
+  assert_eq(doc.events.length(), plain_ass.cues.length())
+  assert_eq(doc.events[0].text, plain_ass.cues[0].text)
+  assert_eq(doc.events[0].start_ms, plain_ass.cues[0].start_ms)
+}

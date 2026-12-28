@@ -10,9 +10,23 @@ pub fn align_check(Array[Cue], Array[Cue]) -> AlignmentOutcome
 
 pub fn alignment_report(AlignmentOutcome) -> String
 
+pub fn ass_alignment(String) -> Int32?
+
+pub fn ass_colour(String, which? : Int32) -> String?
+
+pub fn ass_fad(String) -> (Int32, Int32)?
+
+pub fn ass_move(String) -> (Int32, Int32, Int32, Int32)?
+
+pub fn ass_override_args(String, String) -> Array[String]?
+
+pub fn ass_pos(String) -> (Int32, Int32)?
+
 pub fn auto_fix(Array[Cue], options? : QcOptions) -> Array[Cue]
 
 pub fn auto_fix_with_report(Array[Cue], options? : QcOptions) -> FixOutcome
+
+pub fn decode_html_entities(String) -> String
 
 pub fn detect_format(String) -> String
 
@@ -20,21 +34,51 @@ pub fn diagnostics_json(ParseOutcome, Array[Diagnostic]) -> String
 
 pub fn diagnostics_sarif(ParseOutcome, Array[Diagnostic], uri? : String) -> String
 
+pub fn encode_html_entities(String) -> String
+
 pub fn extend_for_reading_speed(Array[Cue], options? : QcOptions) -> FixOutcome
+
+pub fn extract_vtt_timestamps(String) -> Array[Int32]
+
+pub fn extract_vtt_voices(String) -> Array[VttVoiceSpan]
+
+pub fn find_ass_style(Array[AssStyle], String) -> AssStyle?
+
+pub fn format_ass_style(AssStyle) -> String
 
 pub fn format_ass_timestamp(Int32) -> String
 
+pub fn format_srt_coordinates(SrtCoordinates) -> String
+
 pub fn format_timestamp(Int32, vtt? : Bool) -> String
+
+pub fn format_vtt_cue_settings(VttCueSettings) -> String
 
 pub fn markdown_report(ParseOutcome, Array[Diagnostic]) -> String
 
+pub fn normalize_newlines(String) -> String
+
 pub fn parse_ass(String) -> ParseOutcome
 
+pub fn parse_ass_document(String) -> AssDocument
+
+pub fn parse_ass_overrides(String) -> Array[AssOverride]
+
+pub fn parse_ass_styles(String) -> Array[AssStyle]
+
 pub fn parse_ass_timestamp(String) -> Int32?
+
+pub fn parse_srt_coordinates(String) -> SrtCoordinates?
+
+pub fn parse_srt_detailed(String) -> SrtOutcome
 
 pub fn parse_subtitles(String) -> ParseOutcome
 
 pub fn parse_timestamp(String) -> Int32?
+
+pub fn parse_vtt_cue_settings(String) -> VttCueSettings
+
+pub fn parse_vtt_document(String) -> VttDocument
 
 pub fn remove_empty_cues(Array[Cue]) -> FixOutcome
 
@@ -71,6 +115,69 @@ pub(all) struct AlignmentOutcome {
   missing_in_secondary : Array[Int32]
   extra_in_secondary : Array[Int32]
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AssDocument {
+  title : String
+  play_res_x : Int32
+  play_res_y : Int32
+  styles : Array[AssStyle]
+  events : Array[AssEvent]
+  issues : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AssEvent {
+  index : Int32
+  layer : Int32
+  start_ms : Int32
+  end_ms : Int32
+  style : String
+  name : String
+  margin_l : Int32
+  margin_r : Int32
+  margin_v : Int32
+  effect : String
+  raw_text : String
+  text : String
+  overrides : Array[AssOverride]
+  is_comment : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AssOverride {
+  name : String
+  args : Array[String]
+  raw : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AssStyle {
+  name : String
+  font_name : String
+  font_size_x100 : Int32
+  primary_colour : String
+  secondary_colour : String
+  outline_colour : String
+  back_colour : String
+  bold : Bool
+  italic : Bool
+  underline : Bool
+  strike_out : Bool
+  scale_x : Int32
+  scale_y : Int32
+  spacing_x100 : Int32
+  angle_x100 : Int32
+  border_style : Int32
+  outline_x100 : Int32
+  shadow_x100 : Int32
+  alignment : Int32
+  margin_l : Int32
+  margin_r : Int32
+  margin_v : Int32
+  encoding : Int32
+}
+pub fn AssStyle::default() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Cue {
@@ -123,6 +230,30 @@ pub(all) enum Severity {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct SrtCoordinates {
+  x1 : Int32
+  x2 : Int32
+  y1 : Int32
+  y2 : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SrtCue {
+  index : Int32
+  source_index : Int32
+  start_ms : Int32
+  end_ms : Int32
+  coordinates : SrtCoordinates?
+  text : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SrtOutcome {
+  cues : Array[SrtCue]
+  issues : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct SubtitleStats {
   cue_count : Int32
   first_start_ms : Int32
@@ -131,6 +262,47 @@ pub(all) struct SubtitleStats {
   total_visible_chars : Int32
   avg_cps_x10 : Int32
   max_cps_x10 : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct VttCue {
+  index : Int32
+  identifier : String
+  start_ms : Int32
+  end_ms : Int32
+  settings : VttCueSettings
+  text : String
+  voices : Array[VttVoiceSpan]
+  timestamps : Array[Int32]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct VttCueSettings {
+  vertical : String
+  line_percent_x100 : Int32?
+  line_number : Int32?
+  line_align : String
+  position_percent_x100 : Int32?
+  position_align : String
+  size_percent_x100 : Int32?
+  align : String
+  region : String
+}
+pub fn VttCueSettings::default() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct VttDocument {
+  header : String
+  metadata : Array[String]
+  cues : Array[VttCue]
+  issues : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct VttVoiceSpan {
+  voice : String
+  classes : Array[String]
+  text : String
 }
 
 // Type aliases

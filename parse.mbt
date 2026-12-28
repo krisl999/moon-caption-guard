@@ -23,15 +23,24 @@ fn trim_text(s : String) -> String {
 
 ///|
 fn split_lines(s : String) -> Array[String] {
+  // LF, CRLF and lone CR (old Mac / some Windows tools) are all line
+  // breaks; each line is trimmed, which also drops a leading BOM.
   let out : Array[String] = []
+  let chars = s.to_array()
   let mut current = StringBuilder()
-  for c in s.to_array() {
-    if c == '\n' {
+  let mut i = 0
+  while i < chars.length() {
+    let c = chars[i]
+    if c == '\n' || c == '\r' {
       out.push(trim_text(current.to_string()))
       current = StringBuilder()
-    } else if c != '\r' {
+      if c == '\r' && i + 1 < chars.length() && chars[i + 1] == '\n' {
+        i += 1 // CRLF is a single break
+      }
+    } else {
       current.write_char(c)
     }
+    i += 1
   }
   out.push(trim_text(current.to_string()))
   out
@@ -225,10 +234,21 @@ pub fn parse_subtitles(source : String) -> ParseOutcome {
   let cues : Array[Cue] = []
   let issues : Array[String] = []
   let mut i = 0
-  // Skip a UTF-8 BOM rendered as a character plus the WEBVTT header block.
-  while i < lines.length() &&
-        (lines[i].length() == 0 || lines[i].has_prefix("WEBVTT")) {
+  // Skip blank lines, then the WEBVTT header and its metadata lines
+  // (`Kind: captions`, `Language: en`, ...) up to the first blank line.
+  // Metadata lines contain a colon and no timing arrow; the guard keeps
+  // a malformed header with no blank line from swallowing the first cue.
+  while i < lines.length() && lines[i].length() == 0 {
     i += 1
+  }
+  if i < lines.length() && lines[i].has_prefix("WEBVTT") {
+    i += 1
+    while i < lines.length() &&
+          lines[i].length() > 0 &&
+          lines[i].contains(":") &&
+          find_arrow(lines[i]) < 0 {
+      i += 1
+    }
   }
   let mut block_no = 0
   while i < lines.length() {
