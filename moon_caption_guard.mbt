@@ -923,6 +923,152 @@ pub fn to_vtt(cues : Array[Cue]) -> String {
 }
 
 ///|
+/// Format milliseconds as an ASS timestamp `H:MM:SS.cc` (centiseconds).
+/// ASS has no millisecond precision, so the value is rounded to the
+/// nearest centisecond; negative input clamps to zero.
+pub fn format_ass_timestamp(ms : Int32) -> String {
+  let clamped = if ms < 0 { 0 } else { ms }
+  let centis_total = (clamped + 5) / 10
+  let centis = centis_total % 100
+  let total_seconds = centis_total / 100
+  let seconds = total_seconds % 60
+  let minutes = total_seconds / 60 % 60
+  let hours = total_seconds / 3600
+  hours.to_string() +
+  ":" +
+  pad(minutes, 2) +
+  ":" +
+  pad(seconds, 2) +
+  "." +
+  pad(centis, 2)
+}
+
+///|
+fn escape_ass_text(text : String) -> String {
+  // Newlines become `\N`; literal braces would be read back as override
+  // tags, so they are dropped, as are simple `<i>`-style markup tags.
+  let visible = visible_text(text)
+  let out = StringBuilder()
+  for c in visible.to_array() {
+    if c == '\n' {
+      out.write_string("\\N")
+    } else if c != '\r' {
+      out.write_char(c)
+    }
+  }
+  out.to_string()
+}
+
+///|
+/// Render cues as a complete ASS/SSA document with a minimal
+/// `[Script Info]`, one `Default` style and standard `[Events]` field
+/// order, so the result opens in common players/editors and round-trips
+/// through `parse_ass`. Times are rounded to centiseconds (the ASS
+/// precision limit); commas in cue text are preserved because Text is
+/// the last field.
+pub fn to_ass(
+  cues : Array[Cue],
+  title~ : String = "MoonCaptionGuard",
+) -> String {
+  let out = StringBuilder()
+  out.write_string("[Script Info]\n")
+  out.write_string("Title: " + title + "\n")
+  out.write_string("ScriptType: v4.00+\n")
+  out.write_string("PlayResX: 1920\n")
+  out.write_string("PlayResY: 1080\n\n")
+  out.write_string("[V4+ Styles]\n")
+  out.write_string(
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n",
+  )
+  out.write_string(
+    "Style: Default,Arial,48,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,40,1\n\n",
+  )
+  out.write_string("[Events]\n")
+  out.write_string(
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
+  )
+  for cue in cues {
+    out.write_string(
+      "Dialogue: 0," +
+      format_ass_timestamp(cue.start_ms) +
+      "," +
+      format_ass_timestamp(cue.end_ms) +
+      ",Default,,0,0,0,," +
+      escape_ass_text(cue.text) +
+      "\n",
+    )
+  }
+  out.to_string()
+}
+
+///|
+fn json_escape(s : String) -> String {
+  let out = StringBuilder()
+  for c in s.to_array() {
+    if c == '"' {
+      out.write_string("\\\"")
+    } else if c == '\\' {
+      out.write_string("\\\\")
+    } else if c == '\n' {
+      out.write_string("\\n")
+    } else if c == '\r' {
+      out.write_string("\\r")
+    } else if c == '\t' {
+      out.write_string("\\t")
+    } else if c.to_int() < 0x20 {
+      let hex = "0123456789abcdef".to_array()
+      out.write_string("\\u00")
+      out.write_char(hex[c.to_int() / 16])
+      out.write_char(hex[c.to_int() % 16])
+    } else {
+      out.write_char(c)
+    }
+  }
+  out.to_string()
+}
+
+///|
+/// Render parse issues and diagnostics as JSON, for CI tooling that
+/// wants machine-readable output instead of the Markdown report.
+/// Shape: `{"cues":N,"issues":[...],"diagnostics":[{"cue":N,
+/// "severity":"error"|"warning","code":"...","message":"..."}]}`.
+pub fn diagnostics_json(
+  outcome : ParseOutcome,
+  diagnostics : Array[Diagnostic],
+) -> String {
+  let out = StringBuilder()
+  out.write_string("{\"cues\":\{outcome.cues.length()},\"issues\":[")
+  for i in 0..<outcome.issues.length() {
+    if i > 0 {
+      out.write_string(",")
+    }
+    out.write_string("\"" + json_escape(outcome.issues[i]) + "\"")
+  }
+  out.write_string("],\"diagnostics\":[")
+  for i in 0..<diagnostics.length() {
+    let d = diagnostics[i]
+    if i > 0 {
+      out.write_string(",")
+    }
+    let severity = match d.severity {
+      Error => "error"
+      Warning => "warning"
+    }
+    out.write_string(
+      "{\"cue\":\{d.cue_index},\"severity\":\"" +
+      severity +
+      "\",\"code\":\"" +
+      json_escape(d.code) +
+      "\",\"message\":\"" +
+      json_escape(d.message) +
+      "\"}",
+    )
+  }
+  out.write_string("]}")
+  out.to_string()
+}
+
+///|
 /// Render a compact Markdown QC report suitable for CI logs or an issue.
 pub fn markdown_report(
   outcome : ParseOutcome,

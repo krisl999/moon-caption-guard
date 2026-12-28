@@ -284,3 +284,84 @@ test "chinese preset tightens reading speed and line length" {
   assert_true(preset_codes.contains("reading_speed_too_fast"))
   assert_true(preset_codes.contains("line_too_long"))
 }
+
+///|
+test "ASS timestamp formatting rounds to centiseconds" {
+  assert_eq(@moon_caption_guard.format_ass_timestamp(0), "0:00:00.00")
+  assert_eq(@moon_caption_guard.format_ass_timestamp(62500), "0:01:02.50")
+  assert_eq(@moon_caption_guard.format_ass_timestamp(3723040), "1:02:03.04")
+  // 5ms rounds up to one centisecond; negatives clamp to zero.
+  assert_eq(@moon_caption_guard.format_ass_timestamp(1005), "0:00:01.01")
+  assert_eq(@moon_caption_guard.format_ass_timestamp(-100), "0:00:00.00")
+}
+
+///|
+test "to_ass round-trips through parse_ass" {
+  let cues : Array[@moon_caption_guard.Cue] = [
+    {
+      index: 1,
+      start_ms: 1500,
+      end_ms: 3250,
+      text: "Hello, world\nsecond line",
+    },
+    { index: 2, start_ms: 4000, end_ms: 6000, text: "你好，世界", },
+  ]
+  let ass = @moon_caption_guard.to_ass(cues, title="Demo")
+  assert_true(ass.contains("[Script Info]"))
+  assert_true(ass.contains("Title: Demo"))
+  assert_true(ass.contains("[V4+ Styles]"))
+  assert_true(
+    ass.contains(
+      "Dialogue: 0,0:00:01.50,0:00:03.25,Default,,0,0,0,,Hello, world\\Nsecond line",
+    ),
+  )
+  let back = @moon_caption_guard.parse_ass(ass)
+  assert_eq(back.issues.length(), 0)
+  assert_eq(back.cues.length(), 2)
+  assert_eq(back.cues[0].start_ms, 1500)
+  assert_eq(back.cues[0].end_ms, 3250)
+  assert_eq(back.cues[0].text, "Hello, world\nsecond line")
+  assert_eq(back.cues[1].text, "你好，世界")
+  // Empty input still yields a valid document skeleton.
+  let empty : Array[@moon_caption_guard.Cue] = []
+  assert_eq(
+    @moon_caption_guard.parse_ass(@moon_caption_guard.to_ass(empty)).cues.length(),
+    0,
+  )
+}
+
+///|
+test "SRT to ASS conversion keeps timing and text" {
+  let outcome = @moon_caption_guard.parse_subtitles(
+    "1\n00:00:01,000 --> 00:00:03,000\n<i>Styled</i> cue\n",
+  )
+  let ass = @moon_caption_guard.to_ass(outcome.cues)
+  // Simple markup is dropped on ASS export (no override tags invented).
+  assert_true(ass.contains(",,Styled cue"))
+  assert_true(!ass.contains("<i>"))
+}
+
+///|
+test "diagnostics_json is machine readable and escaped" {
+  let outcome = @moon_caption_guard.parse_subtitles(
+    "1\n00:00:01,000 --> 00:00:01,200\nToo \"fast\" cue\n",
+  )
+  let json = @moon_caption_guard.diagnostics_json(
+    outcome,
+    @moon_caption_guard.validate(outcome.cues),
+  )
+  assert_true(json.has_prefix("{\"cues\":1,\"issues\":[]"))
+  assert_true(json.contains("\"code\":\"duration_too_short\""))
+  assert_true(json.contains("\"severity\":\"warning\""))
+  // Clean input yields empty arrays.
+  let clean = @moon_caption_guard.parse_subtitles(
+    "1\n00:00:01,000 --> 00:00:03,000\nHello world\n",
+  )
+  assert_eq(
+    @moon_caption_guard.diagnostics_json(
+      clean,
+      @moon_caption_guard.validate(clean.cues),
+    ),
+    "{\"cues\":1,\"issues\":[],\"diagnostics\":[]}",
+  )
+}

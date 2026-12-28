@@ -16,4 +16,8 @@ fn main {
   }
   println("--- repaired subtitles (WebVTT) ---")
   println(@lib.to_vtt(fixed.cues))
+  println("--- repaired subtitles (ASS) ---")
+  println(@lib.to_ass(fixed.cues, title="MoonCaptionGuard demo"))
+  println("--- diagnostics (JSON, for CI) ---")
+  println(@lib.diagnostics_json(outcome, diagnostics))
 }

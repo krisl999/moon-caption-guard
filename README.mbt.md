@@ -8,7 +8,7 @@
 重叠、闪现、单行过长、阅读速度过快等问题。MoonCaptionGuard 把这些检查做成
 可复用的库和可运行示例，后续可接入 CLI 与 CI 流水线，在字幕发布前自动拦截。
 
-## 当前能力（v0.3.0）
+## 当前能力（v0.4.0）
 
 - 解析 SRT 与 WebVTT（自动识别 `WEBVTT` 头，支持 cue 标识、cue settings、
   `NOTE` / `STYLE` / `REGION` 块）；格式错误按块报告，不中断整体解析。
@@ -26,6 +26,12 @@
   中英文均按字符计。
 - 修复原语：整体平移时间轴（钳制到 0 起点并保持时长）、SRT ⇄ WebVTT
   互转、重新编号。
+- ASS/SSA 导出 `to_ass`：生成带 `[Script Info]`、Default 样式与标准
+  `[Events]` 字段序的完整文档，时间四舍五入到百分之一秒（ASS 精度
+  上限），换行转 `\N`、简单标记剥离、文本逗号保留，可被 `parse_ass`
+  往返解析。SRT/WebVTT/ASS 三格式至此可任意互转。
+- JSON 诊断导出 `diagnostics_json`：机器可读的解析问题与诊断列表
+  （cue、severity、稳定 code、message），供 CI 工具消费。
 - 自动修复 `auto_fix` / `auto_fix_with_report`：按开始时间排序、钳制负
   开始、把时长补到最小值（修复非正时长与闪现）、重叠或间隔不足时把
   后一条整体后移并保持其时长（不截断前一条，推移可级联）、重新编号；
@@ -44,7 +50,7 @@
 
 ```bash
 moon test        # 运行测试
-moon run cmd/main  # 运行演示：解析示例字幕、质检并打印报告
+moon run cmd/main  # 运行演示：质检报告 + 自动修复 + WebVTT/ASS 导出 + JSON 诊断
 ```
 
 ```moonbit nocheck
@@ -55,10 +61,13 @@ let fixed = @moon_caption_guard.auto_fix_with_report(outcome.cues)
 println(@moon_caption_guard.to_srt(fixed.cues))
 ```
 
+示例字幕在 `examples/`：`messy.srt`（闪现+重叠的待修复样本）与
+`clean.ass`（干净的 ASS 样本）。
+
 ## 路线图
 
 - [x] ASS/SSA 解析（Dialogue 行、样式剥离）
-- [ ] ASS/SSA 导出
+- [x] ASS/SSA 导出 `to_ass`（含往返测试）
 - [x] 自动修复：重叠消解、最小间隔、非正时长、排序与重新编号
 - [ ] 自动修复进阶：过长行按标点拆行、过快 cue 延时
 - [x] 中文阅读速度预设 `chinese_preset`
