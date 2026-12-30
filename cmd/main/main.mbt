@@ -776,7 +776,7 @@ fn run_demo() -> Unit {
 async fn main {
   let cmd = @argparse.Command(
     "moon-caption-guard",
-    version="1.2.0",
+    version="0.12.0",
     about="Check, fix, convert and inspect SRT / WebVTT / ASS subtitles. Exit 0 ok, 1 quality check failed, 2 usage/IO error. No arguments (or --demo alone) runs a built-in demo.",
     flags=[
       FlagArg(

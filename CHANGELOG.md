@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0
+
+- First mooncakes.io release. The registry does not currently enable
+  publishing major versions greater than 0, so the package version is
+  0.12.0; the code and features are the same as the internal 1.2.0
+  milestone described below.
+
 ## 1.2.0
 
 - ASS document fidelity completed: `[Fonts]` / `[Graphics]` / unknown

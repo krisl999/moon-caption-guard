@@ -8,7 +8,7 @@
 重叠、闪现、单行过长、阅读速度过快等问题。MoonCaptionGuard 把这些检查做成
 可复用的库和命令行工具，可接入 CI 流水线，在字幕发布前自动拦截。
 
-## 当前能力（v1.2.0）
+## 当前能力（v0.12.0）
 
 - 解析 SRT 与 WebVTT（自动识别 `WEBVTT` 头，支持 cue 标识、cue settings、
   `NOTE` / `STYLE` / `REGION` 块）；格式错误按块报告，不中断整体解析。
@@ -214,7 +214,7 @@ Windows 上运行 `moon check --deny-warn`、格式检查、`moon build` 与
 - [x] 可复现基准（`bench/`）与架构/规范覆盖文档（`docs/`）
 - [x] 文档级往返保真 + CLI `--preserve`、超宽数值溢出守卫
 - [x] STYLE/REGION/NOTE 与 Script Info 保真、非相邻重叠扫描、字素计数
-- [x] 网页同格式保真下载与扁平有损提示、`regions.vtt` 一键样本（v1.2.0）
+- [x] 网页同格式保真下载与扁平有损提示、`regions.vtt` 一键样本（v0.12.0）
 - [ ] 发布到 mooncakes.io（元数据与发布包已备好，待账号发布）
 
 ## 许可证

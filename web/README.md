@@ -95,7 +95,7 @@ identifier、STYLE/REGION/NOTE、源编号/坐标，规范化输出非字节
   样式卡、颜色色块（`&H0000FFFF` → 黄）、覆盖标签、settings 徽章、
   说话人与内嵌时间戳均正确渲染，恶意样式名被转义不注入；
   `examples/` 全部样本的 `analyze` 结果 `spec.kind` 与识别格式一致。
-- 保真下载（v1.2.0）：重跑 `./web/build.sh` 后 Node 直接加载产物
+- 保真下载（v0.12.0）：重跑 `./web/build.sh` 后 Node 直接加载产物
   验证——`regions.vtt` 的 `preserved` 保留 STYLE/REGION/NOTE/
   `region:fred` settings 而扁平 `converted.vtt` 丢弃之，
   `styled.ass` 保留样式表与 `\pos` 覆盖标签，带坐标/跳号 SRT
